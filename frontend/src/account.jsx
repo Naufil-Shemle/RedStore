@@ -1,12 +1,44 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useStore } from './store';
+import './account.css';
+
+function AccountIcon({ name }) {
+  const paths = {
+    box: <><path d="m3 7 9-4 9 4v10l-9 4-9-4z"/><path d="m3 7 9 4 9-4M12 11v10M7.5 5l9 4"/></>,
+    receipt: <><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h4"/></>,
+    eye: <><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></>,
+    user: <><circle cx="12" cy="8" r="4"/><path d="M4 21c0-5 3-8 8-8s8 3 8 8"/></>
+  };
+  return <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>;
+}
+
+function AccountDashboard({ user, busy, error, signOut }) {
+  const initials = user.name.trim().split(/\s+/).slice(0, 2).map(part => part[0].toUpperCase()).join('');
+  return <section className="account-shell"><div className="account-container">
+    <div className="account-intro"><p className="account-kicker">Your RedStore account</p><h1>Account overview</h1><p>Manage your profile and review your purchases.</p></div>
+    <div className="account-profile-card">
+      <div className="account-avatar" aria-hidden="true">{initials}</div>
+      <div className="account-profile-info"><span className="account-kicker">Signed in as</span><h2>{user.name}</h2><p>{user.email}</p></div>
+      <button className="secondary account-signout" type="button" disabled={busy} onClick={signOut}>{busy ? 'Signing out…' : 'Sign out'}</button>
+    </div>
+    {error && <p role="alert">{error}</p>}
+    <h2 className="account-section-title">Your activity</h2>
+    <div className="account-shortcuts">
+      <Link className="account-shortcut" to="/history"><span className="account-shortcut-icon"><AccountIcon name="box"/></span>
+        <span><strong>Purchase history</strong><small>View your completed orders</small></span><span className="account-arrow" aria-hidden="true">→</span></Link>
+      <Link className="account-shortcut" to="/transactions"><span className="account-shortcut-icon"><AccountIcon name="receipt"/></span>
+        <span><strong>Transactions</strong><small>Search and review payments</small></span><span className="account-arrow" aria-hidden="true">→</span></Link>
+    </div>
+  </div></section>;
+}
 
 export function Account() {
   const { user, loading, authenticate, logout } = useStore();
   const [mode, setMode] = useState('login');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const location = useLocation(), navigate = useNavigate();
   async function submit(event) {
     event.preventDefault(); setError(''); setBusy(true);
@@ -23,18 +55,30 @@ export function Account() {
     setBusy(true); setError('');
     try { await logout(); } catch (e) { setError(e.message); } finally { setBusy(false); }
   }
-  if (loading) return <section className="page small-container">Loading…</section>;
-  if (user) return <section className="page small-container"><div className="panel"><h1>Account</h1>
-    <p>{user.name}</p><p>{user.email}</p><div className="actions"><Link className="btn" to="/history">Purchase History</Link>
-      <Link to="/transactions">Transactions</Link><button className="secondary" disabled={busy} onClick={signOut}>Sign out</button></div>
-    {error && <p role="alert">{error}</p>}</div></section>;
-  return <section className="account-page"><div className="small-container row"><div className="col-2"><img src="/images/image1.png" alt="Sports players"/></div>
-    <div className="col-2"><div className="panel auth-panel"><div className="tabs">
-      {['login','register'].map(m => <button key={m} className={mode === m ? 'selected' : ''} onClick={() => { setMode(m); setError(''); }}>{m === 'login' ? 'Login' : 'Register'}</button>)}
-    </div><form onSubmit={submit} key={mode}>
-      {mode === 'register' && <label>Name<input name="name" autoComplete="name" minLength="2" required/></label>}
-      <label>Email<input type="email" name="email" autoComplete="email" required/></label>
-      <label>Password<input type="password" name="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength="8" required/></label>
-      {error && <p role="alert">{error}</p>}<button className="btn" disabled={busy}>{busy ? 'Please wait…' : mode === 'login' ? 'Login' : 'Register'}</button>
-    </form></div></div></div></section>;
+  function switchMode(next) { setMode(next); setError(''); setShowPassword(false); }
+  if (loading) return <section className="account-shell"><div className="account-container" role="status">Loading account…</div></section>;
+  if (user) return <AccountDashboard user={user} busy={busy} error={error} signOut={signOut}/>;
+  return <section className="account-shell"><div className="account-container account-auth-layout">
+    <aside className="account-welcome"><p className="account-kicker">RedStore account</p><h1>Your sportswear store</h1>
+      <p>Sign in to manage your orders and track your payments.</p>
+      <img src="/images/image1.png" alt="Sports players in action"/>
+    </aside>
+    <div className="account-form-card"><div className="account-form-icon"><AccountIcon name="user"/></div>
+      <h2>{mode === 'login' ? 'Welcome back' : 'Create an account'}</h2>
+      <p>{mode === 'login' ? 'Sign in to your RedStore account.' : 'Register to save your cart and purchase history.'}</p>
+      <div className="account-mode-switch" aria-label="Account form">
+        {['login','register'].map(m => <button type="button" key={m} aria-pressed={mode === m} className={mode === m ? 'selected' : ''} onClick={() => switchMode(m)}>{m === 'login' ? 'Login' : 'Register'}</button>)}
+      </div>
+      <form className="account-form" onSubmit={submit} key={mode}>
+        {mode === 'register' && <div className="account-field"><label htmlFor="account-name">Name</label><input id="account-name" name="name" autoComplete="name" minLength="2" required/></div>}
+        <div className="account-field"><label htmlFor="account-email">Email address</label><input id="account-email" type="email" name="email" autoComplete="email" placeholder="you@example.com" required/></div>
+        <div className="account-field"><label htmlFor="account-password">Password</label><div className="account-password">
+          <input id="account-password" type={showPassword ? 'text' : 'password'} name="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength="8" required/>
+          <button type="button" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? 'Hide password' : 'Show password'} aria-pressed={showPassword}><AccountIcon name="eye"/></button>
+        </div></div>
+        {error && <p className="account-error" role="alert">{error}</p>}
+        <button className="btn account-submit" disabled={busy}>{busy ? 'Please wait…' : mode === 'login' ? 'Login' : 'Create account'}</button>
+      </form>
+    </div>
+  </div></section>;
 }
