@@ -1,12 +1,34 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { useStore } from './store';
 import { send, money } from './api';
 import { OrderSummary } from './shop-pages';
+import './payment-dialog.css';
 
 const pendingKey = id => `redstore-pending-${id}`;
 const successKey = id => `redstore-success-${id}`;
 function read(key) { try { return JSON.parse(sessionStorage.getItem(key) || 'null'); } catch { return null; } }
+function PaymentErrorDialog({ message, onDismiss }) {
+  const dialog = useRef(null);
+  useEffect(() => {
+    const element = dialog.current;
+    element.showModal();
+    return () => element.close();
+  }, []);
+  const insufficient = message === 'Insufficient simulated balance';
+  return <dialog ref={dialog} className="payment-error-dialog" aria-labelledby="payment-error-title" aria-describedby="payment-error-description"
+    onCancel={event => { event.preventDefault(); onDismiss(); }}
+    onClick={event => {
+      if (event.target !== event.currentTarget) return;
+      const bounds = event.currentTarget.getBoundingClientRect();
+      if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) onDismiss();
+    }}>
+    <div className="payment-error-icon" aria-hidden="true">!</div>
+    <h2 id="payment-error-title">{insufficient ? 'Insufficient simulated balance' : 'Payment needs attention'}</h2>
+    <p id="payment-error-description">{insufficient ? 'This demo card does not have enough balance for your order. Try another demo card or update your cart.' : message}</p>
+    <button type="button" className="btn" autoFocus onClick={onDismiss}>Got it</button>
+  </dialog>;
+}
 export function Checkout() {
   const { cart, user } = useStore();
   if (!cart.length) return <Navigate to="/cart" replace/>;
@@ -46,7 +68,7 @@ export function Payment() {
       <p className="hint">Try DEMO-1001 with 2099-12-31. See the README for other test cards.</p>
       <button className="btn" disabled={busy}>{busy ? 'Sending…' : 'Send email code'}</button>
     </form></>}
-    {error && <p role="alert">{error}</p>}
+    {error && <PaymentErrorDialog message={error} onDismiss={() => setError('')}/>}
   </section>;
 }
 export function Verify() {
@@ -86,10 +108,10 @@ export function Verify() {
   return <section className="small-container page"><form className="panel payment-form" onSubmit={verify}>
     <h1>Verify Payment</h1><p>Enter the six-digit code sent to {user.email}.</p><p>Order total {money(pending.totalCents)}</p>
     <label>Email code<input name="otp" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength="6" required/></label>
-    {error && <p role="alert">{error}</p>}<div className="actions"><button className="btn" disabled={busy}>Confirm payment</button>
+    <div className="actions"><button className="btn" disabled={busy}>Confirm payment</button>
       <button className="secondary" type="button" disabled={busy || wait > 0} onClick={resend}>{wait ? `Resend in ${wait}s` : 'Resend code'}</button>
       <button className="text-button" type="button" disabled={busy} onClick={cancel}>Cancel</button></div>
-  </form></section>;
+  </form>{error && <PaymentErrorDialog message={error} onDismiss={() => setError('')}/>}</section>;
 }
 export function Success() {
   const { user } = useStore();
