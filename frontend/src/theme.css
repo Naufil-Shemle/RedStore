@@ -38,7 +38,7 @@ button:disabled { cursor: not-allowed; opacity: .65; }
 .icon-button { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 50%; color: var(--text); }
 .icon-button:hover { background: rgb(128 128 128 / 15%); }
 .cart-link { position: relative; }
-.badge { position: absolute; top: -2px; right: -3px; min-width: 19px; height: 19px; padding: 0 3px; border-radius: 12px; background: var(--accent); color: #fff; font-size: 11px; line-height: 19px; }
+.badge { position: absolute; top: -3px; right: -4px; display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 4px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 600; line-height: 1; white-space: nowrap; }
 .menu-button { display: none; }
 .hero-row { margin-top: 50px; }
 .hero-row h1, .offer h1 { font-weight: 700; }
