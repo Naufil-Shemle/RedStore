@@ -59,21 +59,21 @@ export function Account() {
   if (loading) return <section className="account-shell"><div className="account-container" role="status">Loading account…</div></section>;
   if (user) return <AccountDashboard user={user} busy={busy} error={error} signOut={signOut}/>;
   return <section className="account-shell"><div className="account-container account-auth-layout">
-    <aside className="account-welcome"><p className="account-kicker">RedStore account</p><h1>Your sportswear store</h1>
-      <p>Sign in to manage your orders and track your payments.</p>
-      <img src="/images/image1.png" alt="Sports players in action"/>
+    <aside className="account-welcome"><p className="account-kicker">RedStore sportswear</p><h2>Your RedStore account</h2>
+      <p>Manage your orders and keep track of your payments.</p>
+      <img src="/images/image1.png" alt=""/>
     </aside>
     <div className="account-form-card"><div className="account-form-icon"><AccountIcon name="user"/></div>
-      <h2>{mode === 'login' ? 'Welcome back' : 'Create an account'}</h2>
+      <h1>{mode === 'login' ? 'Welcome back' : 'Create an account'}</h1>
       <p>{mode === 'login' ? 'Sign in to your RedStore account.' : 'Register to save your cart and purchase history.'}</p>
       <div className="account-mode-switch" aria-label="Account form">
-        {['login','register'].map(m => <button type="button" key={m} aria-pressed={mode === m} className={mode === m ? 'selected' : ''} onClick={() => switchMode(m)}>{m === 'login' ? 'Login' : 'Register'}</button>)}
+        {['login','register'].map(m => <button type="button" key={m} aria-pressed={mode === m} className={mode === m ? 'selected' : ''} onClick={() => switchMode(m)}>{m === 'login' ? 'Login' : 'Sign up'}</button>)}
       </div>
       <form className="account-form" onSubmit={submit} key={mode}>
         {mode === 'register' && <div className="account-field"><label htmlFor="account-name">Name</label><input id="account-name" name="name" autoComplete="name" minLength="2" required/></div>}
         <div className="account-field"><label htmlFor="account-email">Email address</label><input id="account-email" type="email" name="email" autoComplete="email" placeholder="you@example.com" required/></div>
         <div className="account-field"><label htmlFor="account-password">Password</label><div className="account-password">
-          <input id="account-password" type={showPassword ? 'text' : 'password'} name="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength="8" required/>
+          <input id="account-password" type={showPassword ? 'text' : 'password'} name="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} placeholder={mode === 'login' ? 'Enter your password' : 'Create a password'} minLength="8" required/>
           <button type="button" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? 'Hide password' : 'Show password'} aria-pressed={showPassword}><AccountIcon name="eye"/></button>
         </div></div>
         {error && <p className="account-error" role="alert">{error}</p>}

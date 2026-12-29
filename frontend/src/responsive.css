@@ -102,7 +102,6 @@ main { min-width: 0; }
   .cart-info img { width: 58px; height: 68px; }
   .cart-info p { display: block; }
   .account-shell { padding-inline: 14px; }
-  .account-auth-layout .account-form-card { grid-row: 1; }
   .history-search-controls .btn, .history-search-controls .secondary { min-height: 40px; }
   input, select { font-size: 16px; }
   .payment-form .actions > * { flex: 1 1 auto; text-align: center; }

@@ -4,17 +4,25 @@
   background: var(--bg);
 }
 .account-container { max-width: 1000px; margin: 0 auto; }
-.account-auth-layout { display: grid; grid-template-columns: 1.05fr .95fr; gap: clamp(18px, 3vw, 34px); align-items: stretch; }
+.account-auth-layout {
+  display: grid; grid-template-columns: 1fr 1fr; align-items: stretch;
+  max-width: 960px; border: 1px solid var(--line); border-radius: 22px;
+  overflow: hidden; background: var(--surface); box-shadow: var(--shadow);
+}
 .account-welcome, .account-form-card, .account-profile-card, .account-shortcut {
   border: 1px solid var(--line); border-radius: 20px; background: var(--surface); box-shadow: var(--shadow);
 }
-.account-welcome { display: flex; flex-direction: column; overflow: hidden; padding: clamp(22px, 4vw, 42px); background: var(--hero); }
+.account-auth-layout .account-welcome, .account-auth-layout .account-form-card { border: 0; border-radius: 0; box-shadow: none; min-width: 0; }
+.account-welcome {
+  display: flex; flex-direction: column; overflow: hidden; padding: clamp(24px, 4vw, 40px);
+  background: radial-gradient(ellipse at 65% 75%, rgb(255 82 59 / 22%), transparent 60%), var(--hero);
+}
 .account-kicker { font-size: .74rem; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); }
-.account-welcome h1, .account-intro h1 { font-size: clamp(1.9rem, 4vw, 3rem); line-height: 1.15; font-weight: 700; margin: 8px 0 10px; }
-.account-welcome img { width: 100%; max-height: 330px; object-fit: contain; margin-top: auto; padding-top: 22px; }
-.account-form-card { padding: clamp(22px, 4vw, 42px); }
+.account-welcome h2, .account-intro h1 { font-size: clamp(1.8rem, 3.4vw, 2.6rem); line-height: 1.15; font-weight: 700; margin: 8px 0 10px; }
+.account-welcome img { width: 100%; max-height: 270px; object-fit: contain; margin-top: auto; padding-top: 20px; }
+.account-form-card { padding: clamp(24px, 4vw, 40px); }
 .account-form-icon, .account-shortcut-icon { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 13px; background: var(--hero); color: var(--text); }
-.account-form-card h2 { font-size: clamp(1.5rem, 3vw, 2rem); font-weight: 700; margin: 13px 0 3px; }
+.account-form-card h1 { font-size: clamp(1.6rem, 3vw, 2rem); line-height: 1.2; font-weight: 700; margin: 13px 0 5px; }
 .account-form-card > p { font-size: .9rem; }
 .account-mode-switch { display: flex; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 12px; margin: 22px 0; background: var(--bg); }
 .account-mode-switch button { flex: 1; border-radius: 8px; padding: 9px; color: var(--muted); font-weight: 500; }
@@ -42,9 +50,11 @@
 .account-shortcut strong, .account-shortcut small { display: block; }
 .account-shortcut small { font-size: .78rem; margin-top: 3px; }
 .account-arrow { margin-left: auto; color: var(--accent); }
-@media (max-width: 720px) {
-  .account-auth-layout, .account-shortcuts { grid-template-columns: 1fr; }
-  .account-welcome img { max-height: 170px; padding-top: 8px; }
+@media (max-width: 760px) {
+  .account-auth-layout { display: block; max-width: 460px; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+  .account-auth-layout .account-welcome { display: none; }
+  .account-auth-layout .account-form-card { border: 1px solid var(--line); border-radius: 18px; background: var(--surface); box-shadow: var(--shadow); }
+  .account-shortcuts { grid-template-columns: 1fr; }
   .account-signout { margin-left: auto; }
 }
 @media (prefers-reduced-motion: reduce) {
