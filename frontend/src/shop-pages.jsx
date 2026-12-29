@@ -17,23 +17,23 @@ export function ProductCard({ product }) {
 export function Home() {
   const { products, catalogError } = useStore();
   return <>
-    <section className="categories"><div className="small-container"><div className="row">
+    <section className="categories"><div className="small-container"><div className="row category-grid">
       {[1,2,3].map(n => <Link to="/products" className="col-3" key={n}><img src={`/images/category-${n}.jpg`} alt={`Explore sportswear category ${n}`}/></Link>)}
     </div></div></section>
     <section className="small-container">{catalogError && <p role="alert">{catalogError}</p>}
-      <h2 className="title">Featured Products</h2><div className="row">{products.filter(p => p.featured).map(p => <ProductCard key={p.id} product={p}/>)}</div>
-      <h2 className="title">Latest Products</h2><div className="row">{products.filter(p => !p.featured && p.id !== 13).map(p => <ProductCard key={p.id} product={p}/>)}</div>
+      <h2 className="title">Featured Products</h2><div className="row product-grid">{products.filter(p => p.featured).map(p => <ProductCard key={p.id} product={p}/>)}</div>
+      <h2 className="title">Latest Products</h2><div className="row product-grid">{products.filter(p => !p.featured && p.id !== 13).map(p => <ProductCard key={p.id} product={p}/>)}</div>
     </section>
     <section className="offer"><div className="small-container"><div className="row">
       <div className="col-2"><img className="offer-img" src="/images/exclusive.png" alt="Smart Band 4"/></div>
       <div className="col-2"><p>Exclusively Available on RedStore</p><h1>Smart Band 4</h1><small>Track your workouts with a full-touch color display.</small><br/><Link to="/products/13" className="btn">Buy Now →</Link></div>
     </div></div></section>
-    <section className="testimonial"><div className="small-container"><div className="row">
+    <section className="testimonial"><div className="small-container"><div className="row testimonial-grid">
       {['Sean Parker','Mike Smith','Mabel Joe'].map((name, i) => <div className="col-3" key={name}>
         <div className="rating">★★★★★</div><p>Great sportswear for everyday training.</p><img src={`/images/user-${i + 1}.png`} alt=""/><h3>{name}</h3>
       </div>)}
     </div></div></section>
-    <section className="brand"><div className="small-container"><div className="row">
+    <section className="brand"><div className="small-container"><div className="row brand-grid">
       {['godrej','oppo','coca-cola','paypal','philips'].map(name => <div className="col-5" key={name}><img src={`/images/logo-${name}.png`} alt={name}/></div>)}
     </div></div></section>
   </>;
@@ -64,7 +64,7 @@ export function ProductDetail() {
     </div><div className="col-2 detail-copy"><h1>{product.name}</h1><h3>{money(product.price_cents)}</h3>
       <div className="actions"><Quantity value={quantity} onChange={setQuantity}/><button className="btn" disabled={busy} onClick={addItem}>Add to Cart</button></div>
       <h3>Product Details</h3><p>{product.description}</p></div></div>
-    <h2 className="title">Related Products</h2><div className="row">{products.filter(p => p.id !== product.id).slice(0,4).map(p => <ProductCard key={p.id} product={p}/>)}</div>
+    <h2 className="title">Related Products</h2><div className="row product-grid">{products.filter(p => p.id !== product.id).slice(0,4).map(p => <ProductCard key={p.id} product={p}/>)}</div>
   </section>;
 }
 export function Cart() {
@@ -76,7 +76,7 @@ export function Cart() {
     {!cart.length ? <p>Your cart is empty. <Link to="/products">Browse products</Link></p> : <>
       <div className="table-scroll"><table><thead><tr><th>Product</th><th>Quantity</th><th>Subtotal</th></tr></thead><tbody>
         {rows.map(i => <tr key={i.productId}><td><div className="cart-info"><img src={i.product.image} alt=""/><div><Link to={`/products/${i.productId}`}>{i.product.name}</Link><p>{money(i.product.price_cents)}</p><button className="text-button" disabled={busy} onClick={() => updateCart(cart.filter(c => c.productId !== i.productId))}>Remove</button></div></div></td>
-          <td><Quantity value={i.quantity} disabled={busy} onChange={q => change(i.productId,q)}/></td><td>{money(i.product.price_cents * i.quantity)}</td></tr>)}
+          <td data-label="Quantity"><Quantity value={i.quantity} disabled={busy} onChange={q => change(i.productId,q)}/></td><td data-label="Subtotal">{money(i.product.price_cents * i.quantity)}</td></tr>)}
       </tbody></table></div><div className="total-price"><strong>Total {money(total)}</strong></div>
       <div className="actions end"><Link to="/products">Continue shopping</Link><Link className="btn" to="/checkout">Buy Now →</Link></div>
     </>}

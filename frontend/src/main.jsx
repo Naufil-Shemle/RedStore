@@ -13,6 +13,7 @@ import '@fontsource/poppins/latin-600.css';
 import '@fontsource/poppins/latin-700.css';
 import './original.css';
 import './theme.css';
+import './responsive.css';
 
 createRoot(document.getElementById('root')).render(<BrowserRouter><StoreProvider><Routes>
   <Route element={<Layout/>}>
