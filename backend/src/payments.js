@@ -78,12 +78,24 @@ export function paymentRoutes(db, config, mailer) {
         FROM payment_intents i JOIN orders o ON o.id=i.order_id JOIN users u ON u.id=o.user_id
         WHERE i.id=$1 AND o.user_id=$2 FOR UPDATE OF i,o`, [id,req.userId]);
       if (!rows.length) throw new HttpError(404, 'Payment intent not found');
-      if (rows[0].status !== 'pending') throw new HttpError(409, 'Order already paid');
+      if (rows[0].status !== 'pending') throw new HttpError(409, 'Order is no longer pending');
       if (rows[0].cooling) throw new HttpError(429, 'Wait 60 seconds before resending');
       await client.query(`UPDATE payment_intents SET otp_hash=$2,otp_salt=$3,otp_expires_at=now()+interval '5 minutes',sent_at=now(),attempts=0 WHERE id=$1`, [id,c.hash,c.salt]);
       return rows[0].email;
     });
     await sendChallenge(db, mailer, id, c, email);
+    res.json({ ok: true });
+  });
+  router.post('/:id/cancel', async (req, res) => {
+    const id = parse(idSchema, req.params.id);
+    await transaction(db, async client => {
+      const { rows } = await client.query(`SELECT o.id,o.status FROM payment_intents i JOIN orders o ON o.id=i.order_id
+        WHERE i.id=$1 AND o.user_id=$2 FOR UPDATE OF i,o`, [id,req.userId]);
+      if (!rows.length) throw new HttpError(404, 'Payment intent not found');
+      if (rows[0].status === 'paid') throw new HttpError(409, 'Order already paid');
+      await client.query("UPDATE orders SET status='cancelled' WHERE id=$1", [rows[0].id]);
+      await client.query('UPDATE payment_intents SET otp_expires_at=now() WHERE id=$1', [id]);
+    });
     res.json({ ok: true });
   });
   router.post('/:id/verify', async (req, res) => {
@@ -99,6 +111,7 @@ export function paymentRoutes(db, config, mailer) {
         const payment = (await client.query('SELECT transaction_id FROM payments WHERE order_id=$1', [intent.order_id])).rows[0];
         return { orderId: intent.order_id, transactionId: payment.transaction_id, totalCents: intent.total_cents };
       }
+      if (intent.status !== 'pending') throw new HttpError(409, 'Order was cancelled');
       if (intent.expired) throw new HttpError(400, 'Code expired. Request a new code.');
       if (intent.attempts >= 5) throw new HttpError(429, 'Too many attempts. Request a new code.');
       if (!matches(otp, intent.otp_salt, intent.otp_hash, config)) {
