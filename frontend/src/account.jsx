@@ -14,7 +14,9 @@ export function Account() {
     try {
       await authenticate(mode, values);
       const from = location.state?.from;
-      navigate(typeof from === 'string' && from.startsWith('/') && !from.startsWith('//') ? from : '/account', { replace: true });
+      const destination = typeof from === 'string' && from.startsWith('/') && !from.startsWith('//')
+        ? from : mode === 'login' ? '/' : '/account';
+      navigate(destination, { replace: true });
     } catch (e) { setError(e.message); } finally { setBusy(false); }
   }
   async function signOut() {
