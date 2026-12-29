@@ -155,6 +155,17 @@ Express serves the built frontend and API from the same origin. Seed only when y
 
 The repository retains the existing `origin/main` history. A local snapshot commit records the UI supplied from the laptop. Feature commits follow it on `feature/redstore-fullstack`. The original folder on `E:` remains unchanged.
 
+The source ZIP contains the tracked files. To restore the complete Git history from the accompanying bundle, run the following from the directory containing the bundle.
+
+```powershell
+git clone -b feature/redstore-fullstack redstore-history.bundle redstore
+Set-Location redstore
+git remote set-url origin https://github.com/Naufil-Shemle/E-commerce-website.git
+git fetch origin
+```
+
+The workspace repository already has the GitHub remote configured. No branch has been pushed by this project setup.
+
 ```powershell
 git status
 git log --oneline --decorate --graph --all
