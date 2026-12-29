@@ -4,6 +4,7 @@ import { useStore } from './store';
 import { send, money } from './api';
 import { OrderSummary } from './shop-pages';
 import './payment-dialog.css';
+import './checkout.css';
 
 const pendingKey = id => `redstore-pending-${id}`;
 const successKey = id => `redstore-success-${id}`;
@@ -30,10 +31,40 @@ function PaymentErrorDialog({ message, onDismiss }) {
   </dialog>;
 }
 export function Checkout() {
-  const { cart, user } = useStore();
+  const { cart, user, products, updateCart, busy, catalogError } = useStore();
+  const [editing, setEditing] = useState(false);
+  const rows = cart.map(item => ({ ...item, product: products.find(p => p.id === item.productId) }));
+  const ready = rows.every(item => item.product);
+  const total = rows.reduce((sum, item) => sum + (item.product?.price_cents || 0) * item.quantity, 0);
+  function changeQuantity(id, quantity) {
+    if (quantity < 1 || quantity > 20) return;
+    updateCart(cart.map(item => item.productId === id ? { ...item, quantity } : item));
+  }
+  function removeItem(id) { updateCart(cart.filter(item => item.productId !== id)); }
   if (!cart.length) return <Navigate to="/cart" replace/>;
-  return <section className="small-container page"><h1>Checkout</h1><OrderSummary/>
-    <p>Signed in as {user.email}</p><div className="actions"><Link to="/cart">Edit cart</Link><Link className="btn" to="/payment">Continue to Payment →</Link></div>
+  return <section className="small-container page checkout-view"><h1>Checkout</h1>
+    <div className="panel checkout-summary">
+      <div className="checkout-summary-heading"><div><h2>Order summary</h2><p>{editing ? 'Update quantities or remove items below.' : 'Review your items before payment.'}</p></div>
+        <button type="button" className="secondary" disabled={busy || !ready} aria-expanded={editing} onClick={() => setEditing(!editing)}>{editing ? 'Done editing' : 'Edit cart'}</button>
+      </div>
+      {!ready ? <p role="status">{catalogError || 'Loading products…'}</p> : <>
+        <div className="checkout-items">{rows.map(item => <article className="checkout-item" key={item.productId}>
+          <img src={item.product.image} alt=""/>
+          <div className="checkout-item-details"><h3>{item.product.name}</h3><p>{money(item.product.price_cents)} each</p>
+            {editing ? <div className="checkout-item-controls">
+              <div className="checkout-stepper" role="group" aria-label={`Quantity for ${item.product.name}`}>
+                <button type="button" aria-label={`Decrease quantity of ${item.product.name}`} disabled={busy || item.quantity <= 1} onClick={() => changeQuantity(item.productId, item.quantity - 1)}>−</button>
+                <span aria-live="polite">{item.quantity}</span>
+                <button type="button" aria-label={`Increase quantity of ${item.product.name}`} disabled={busy || item.quantity >= 20} onClick={() => changeQuantity(item.productId, item.quantity + 1)}>+</button>
+              </div>
+              <button type="button" className="text-button" disabled={busy} onClick={() => removeItem(item.productId)}>Remove</button>
+            </div> : <p>Quantity {item.quantity}</p>}
+          </div><strong>{money(item.product.price_cents * item.quantity)}</strong>
+        </article>)}</div>
+        <div className="summary-line total"><strong>Total</strong><strong>{money(total)}</strong></div>
+      </>}
+    </div>
+    <p>Signed in as {user.email}</p><div className="actions"><Link className="btn" aria-disabled={busy || !ready} onClick={event => { if (busy || !ready) event.preventDefault(); }} to="/payment">Continue to Payment →</Link></div>
   </section>;
 }
 export function Payment() {
