@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useStore } from './store';
 import { money } from './api';
+import './cart.css';
 
 export function Quantity({ value, onChange, disabled = false }) {
   return <select aria-label="Quantity" value={value} disabled={disabled} onChange={e => onChange(Number(e.target.value))}>
@@ -71,15 +72,36 @@ export function Cart() {
   const { cart, products, updateCart, busy, catalogError } = useStore();
   const rows = cart.map(i => ({ ...i, product: products.find(p => p.id === i.productId) })).filter(i => i.product);
   const total = rows.reduce((n,i) => n + i.product.price_cents * i.quantity, 0);
+  const count = cart.reduce((n, i) => n + i.quantity, 0);
   const change = (id, quantity) => updateCart(cart.map(i => i.productId === id ? { ...i, quantity } : i));
-  return <section className="small-container page"><h1>Your Cart</h1>{catalogError && <p role="alert">{catalogError}</p>}
-    {!cart.length ? <p>Your cart is empty. <Link to="/products">Browse products</Link></p> : <>
-      <div className="table-scroll"><table><thead><tr><th>Product</th><th>Quantity</th><th>Subtotal</th></tr></thead><tbody>
-        {rows.map(i => <tr key={i.productId}><td><div className="cart-info"><img src={i.product.image} alt=""/><div><Link to={`/products/${i.productId}`}>{i.product.name}</Link><p>{money(i.product.price_cents)}</p><button className="text-button" disabled={busy} onClick={() => updateCart(cart.filter(c => c.productId !== i.productId))}>Remove</button></div></div></td>
-          <td data-label="Quantity"><Quantity value={i.quantity} disabled={busy} onChange={q => change(i.productId,q)}/></td><td data-label="Subtotal">{money(i.product.price_cents * i.quantity)}</td></tr>)}
-      </tbody></table></div><div className="total-price"><strong>Total {money(total)}</strong></div>
-      <div className="actions end"><Link to="/products">Continue shopping</Link><Link className="btn" to="/checkout">Buy Now →</Link></div>
-    </>}
+  return <section className="small-container page cart-view">
+    <div className="cart-heading"><div><p className="cart-kicker">RedStore shopping</p><h1>Your Cart</h1>
+      <p>{count ? `${count} ${count === 1 ? 'item' : 'items'} ready for checkout` : 'Your shopping bag'}</p></div>
+      {count > 0 && <Link className="secondary cart-browse-link" to="/products">Browse products →</Link>}
+    </div>
+    {catalogError && <p role="alert">{catalogError}</p>}
+    {!cart.length ? <div className="cart-empty">
+      <div className="cart-empty-icon" aria-hidden="true"><svg viewBox="0 0 64 64" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M13 23h38l-3 31H16z"/><path d="M23 25v-7a9 9 0 0 1 18 0v7"/><path d="m49 8 2 4 4 2-4 2-2 4-2-4-4-2 4-2z"/>
+      </svg></div>
+      <p className="cart-kicker">Ready to shop</p><h2>Your cart is empty</h2>
+      <p>Explore the RedStore collection and add your favorite sportswear to your bag.</p>
+      <Link className="btn" to="/products">Browse products →</Link>
+    </div> : !products.length ? <p role="status">{catalogError || 'Loading cart products…'}</p> : <div className="cart-layout">
+      <div className="cart-items"><h2>Items in your bag</h2>
+        {rows.map(i => <article className="cart-item" key={i.productId}>
+          <Link to={`/products/${i.productId}`} className="cart-item-image"><img src={i.product.image} alt={i.product.name}/></Link>
+          <div className="cart-item-info"><Link to={`/products/${i.productId}`}>{i.product.name}</Link><p>{money(i.product.price_cents)} each</p>
+            <button className="text-button" disabled={busy} onClick={() => updateCart(cart.filter(c => c.productId !== i.productId))}>Remove</button></div>
+          <div className="cart-item-quantity"><span>Quantity</span><Quantity value={i.quantity} disabled={busy} onChange={q => change(i.productId,q)}/></div>
+          <strong className="cart-item-total">{money(i.product.price_cents * i.quantity)}</strong>
+        </article>)}
+      </div>
+      <aside className="cart-summary"><h2>Order summary</h2><div className="summary-line"><span>Items</span><span>{count}</span></div>
+        <div className="summary-line total"><strong>Total</strong><strong>{money(total)}</strong></div>
+        <Link className="btn" to="/checkout">Buy Now →</Link><Link className="cart-continue" to="/products">Continue shopping</Link>
+      </aside>
+    </div>}
   </section>;
 }
 export function OrderSummary() {
