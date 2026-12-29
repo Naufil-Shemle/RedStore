@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useStore } from './store';
 import { money } from './api';
@@ -53,6 +53,7 @@ export function ProductDetail() {
   const [quantity, setQuantity] = useState(1);
   const [gallery, setGallery] = useState(0);
   const navigate = useNavigate();
+  useEffect(() => { setQuantity(1); setGallery(0); }, [id]);
   const product = products.find(p => p.id === Number(id));
   if (!product) return <section className="page small-container"><p>{catalogError || (products.length ? 'Product not found.' : 'Loading products…')}</p></section>;
   const images = product.id === 1 ? [product.image, ...[1,2,3,4].map(n => `/images/gallery-${n}.jpg`)] : [product.image];

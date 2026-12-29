@@ -26,7 +26,7 @@ export function Layout() {
   return <>
     <div className={location.pathname === '/' ? 'hero-wrap' : 'nav-wrap'}>
       <div className="container"><div className="navbar app-navbar gap-2">
-        <Link to="/" className="logo"><img src="/images/logo.png" alt="RedStore home" /></Link>
+        <Link to="/" className="logo"><img src={theme === 'dark' ? '/images/logo-white.png' : '/images/logo.png'} alt="RedStore home" /></Link>
         <nav className={menu ? 'open' : ''} aria-label="Main navigation"><ul>
           <li><NavLink to="/" end>Home</NavLink></li><li><NavLink to="/products">Products</NavLink></li>
           <li><Link to="/#about">About</Link></li><li><Link to="/#contact">Contact</Link></li>

@@ -7,6 +7,10 @@ import { Home, Products, ProductDetail, Cart } from './shop-pages';
 import { Account } from './account';
 import { Checkout, Payment, Verify, Success } from './checkout';
 import { History } from './history';
+import '@fontsource/poppins/latin-400.css';
+import '@fontsource/poppins/latin-500.css';
+import '@fontsource/poppins/latin-600.css';
+import '@fontsource/poppins/latin-700.css';
 import './original.css';
 import './theme.css';
 
