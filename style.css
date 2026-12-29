@@ -10,7 +10,6 @@ body {
 
 .container {
   max-width: 1300px;
-
   margin: auto;
   padding: 0 25px;
 }
@@ -18,7 +17,6 @@ body {
 .navbar {
   display: flex;
   align-items: center;
-
   padding: 20px;
 }
 
@@ -60,7 +58,6 @@ p {
 .row {
   display: flex;
   flex-wrap: wrap;
-
   align-items: center;
   justify-content: space-around;
 }
@@ -83,15 +80,11 @@ p {
 
 .btn {
   display: inline-block;
-
   background-color: #ff523b;
   color: #fff;
-
   margin: 30px 0;
   padding: 8px 30px;
-
   border-radius: 30px;
-
   transition: background 0.5s;
 }
 
@@ -99,11 +92,11 @@ p {
   background: #563434;
 }
 
-.header {
+header {
   background: radial-gradient(#fff, #ffd6d6);
 }
 
-.header .row {
+header .row {
   margin-top: 70px;
 }
 
@@ -123,21 +116,16 @@ p {
 
 .small-container {
   max-width: 1080px;
-
   margin: auto;
-
   padding-left: 25px;
   padding-right: 25px;
 }
 
 .col-4 {
   flex-basis: 25%;
-
-  min-width: 200px;
-
   padding: 10px;
+  min-width: 200px;
   margin-bottom: 50px;
-
   transition: transform 0.5s;
 }
 
@@ -146,29 +134,22 @@ p {
 }
 
 .title {
-  position: relative;
-
-  color: #555;
-
-  margin: 0 auto 80px;
-
   text-align: center;
+  margin: 0 auto 80px;
+  position: relative;
   line-height: 60px;
+  color: #555;
 }
 
 .title:after {
   position: absolute;
   left: 50%;
   bottom: 0;
-
   content: "";
   background: #ff523b;
-
   width: 80px;
   height: 5px;
-
   border-radius: 5px;
-
   transform: translateX(-50%);
 }
 
@@ -192,10 +173,9 @@ h4 {
 /* -----------------Offer---------------- */
 
 .offer {
+  background: radial-gradient(#fff, #ffd6d6);
   margin-top: 80px;
   padding: 30px 0;
-
-  background: radial-gradient(#fff, #ffd6d6);
 }
 
 .col-2 .offer-img {
@@ -213,14 +193,10 @@ small {
 }
 
 .testimonial .col-3 {
-  padding: 40px 20px;
-
   text-align: center;
-
+  padding: 40px 20px;
   box-shadow: 0 0 20px 0px rgba(0, 0, 0, 0.3);
-
   cursor: pointer;
-
   transition: transform 0.5s;
 }
 
@@ -240,16 +216,15 @@ small {
 }
 
 .col-3 p {
-  margin: 12px 0;
   font-size: 12px;
+  margin: 12px 0;
   color: #777;
 }
 
 .testimonial .col-3 h3 {
-  font-size: 16px;
   font-weight: 600;
-
   color: #555;
+  font-size: 16px;
 }
 
 /* -----------------Brand---------------- */
@@ -277,8 +252,8 @@ small {
 .footer {
   background: #000;
   color: #8a8a8a;
-  padding: 60px 0 20px;
   font-size: 14px;
+  padding: 60px 0 20px;
 }
 
 .footer p {
@@ -333,7 +308,6 @@ ul {
 .footer hr {
   border: none;
   background: #b5b5b5;
-
   height: 1px;
   margin: 20px 0;
 }
@@ -355,19 +329,14 @@ ul {
     position: absolute;
     top: 70px;
     left: 0;
-
-    width: 100%;
-
     background: #333;
-
+    width: 100%;
     overflow: hidden;
-
     transition: max-height 0.5s;
   }
 
   nav ul li {
     display: block;
-
     margin-right: 50px;
     margin-top: 10px;
     margin-bottom: 10px;
@@ -405,17 +374,12 @@ select:focus {
 
 .page-btn span {
   display: inline-block;
-
+  border: 1px solid #ff523b;
+  margin-left: 10px;
   width: 40px;
   height: 40px;
-
-  border: 1px solid #ff523b;
-
-  margin-left: 10px;
-
   text-align: center;
   line-height: 40px;
-
   cursor: pointer;
 }
 
@@ -440,14 +404,12 @@ select:focus {
 
 .single-product .col-2 h4 {
   margin: 20px 0;
-
   font-size: 22px;
   font-weight: bold;
 }
 
 .single-product select {
   display: block;
-
   padding: 10px;
   margin-top: 20px;
 }
@@ -455,12 +417,9 @@ select:focus {
 .single-product input {
   width: 50px;
   height: 40px;
-
-  margin-right: 10px;
   padding-left: 10px;
-
   font-size: 20px;
-
+  margin-right: 10px;
   border: 1px solid #ff523b;
 }
 
@@ -503,12 +462,9 @@ table {
 
 th {
   text-align: left;
-
   padding: 5px;
-
   color: #fff;
   background-color: #ff523b;
-
   font-weight: normal;
 }
 
@@ -564,34 +520,24 @@ th:last-child {
 }
 
 .form-container {
-  position: relative;
-
+  background: #fff;
   width: 300px;
   height: 400px;
-
+  position: relative;
+  text-align: center;
   padding: 20px 0;
   margin: auto;
-
-  text-align: center;
-
-  background: #fff;
   box-shadow: 0 0 20px 0px rgba(0, 0, 0, 0.3);
-
   overflow: hidden;
 }
 
 .form-container span {
-  display: inline-block;
-
-  width: 100px;
-
-  padding: 0 10px;
-
   font-weight: bold;
-
+  padding: 0 10px;
   color: #555;
-
   cursor: pointer;
+  width: 100px;
+  display: inline-block;
 }
 
 .form-btn {
@@ -599,31 +545,26 @@ th:last-child {
 }
 
 .form-container form {
+  max-width: 300px;
+  padding: 0 20px;
   position: absolute;
   top: 130px;
-
-  max-width: 300px;
-
-  padding: 0 20px;
-
   transition: transform 1s;
 }
 
 form input {
   width: 100%;
   height: 30px;
-
   margin: 10px 0;
   padding: 0 10px;
-
   border: 1px solid #ccc;
 }
 
 form .btn {
   width: 100%;
-  margin: 10px 0;
   border: none;
   cursor: pointer;
+  margin: 10px 0;
 }
 
 form .btn:focus {
@@ -644,14 +585,10 @@ form a {
 
 #indicator {
   width: 100px;
-  height: 3px;
-
-  margin-top: 8px;
-
   border: none;
-
   background: #ff523b;
-
+  height: 3px;
+  margin-top: 8px;
   transform: translateX(150px);
   transition: transform 1s;
 }
