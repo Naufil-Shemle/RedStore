@@ -11,8 +11,8 @@
 .history-search { margin: 24px 0; background: var(--hero); }
 .history-search label { display: block; font-weight: 600; margin-bottom: 10px; }
 .history-search-controls { display: flex; align-items: stretch; gap: 10px; }
-.history-search-controls input { flex: 1; min-width: 0; }
-.history-search-controls .btn { margin: 0; }
+.history-search-controls input { flex: 1 1 0%; min-width: 0; width: auto; height: auto; min-height: 44px; margin: 0; }
+.history-search-controls .btn, .history-search-controls .secondary { flex: 0 0 auto; width: auto; margin: 0; }
 .history-search > p { margin-top: 10px; font-size: .8rem; }
 .history-page .history-list-title { font-size: 1.25rem; font-weight: 600; margin: 22px 0 14px; }
 .history-list { display: grid; gap: 18px; }
