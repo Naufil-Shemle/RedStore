@@ -95,3 +95,16 @@ test('cancelled intent cannot be paid and fifteen consecutive purchases stay con
   assert.equal((await db.query("SELECT balance_cents FROM demo_cards WHERE id='DEMO-1001'")).rows[0].balance_cents, 920000);
   assert.equal(Number((await db.query('SELECT count(*) FROM payments')).rows[0].count), 16);
 });
+
+test('mail failures expire the challenge and schedule receipt retries', async () => {
+  const original = mailer.send;
+  mailer.send = async () => { throw new Error('Simulated SMTP failure'); };
+  try {
+    assert.equal((await post(alice, '/payments/intent', card)).status, 503);
+    const expired = await db.query(`SELECT 1 FROM payment_intents WHERE otp_expires_at<=now() AND sent_at<=now()-interval '60 seconds'`);
+    assert.ok(expired.rowCount > 0);
+    assert.equal(await deliverReceipt(db, mailer), true);
+    const retry = await db.query('SELECT 1 FROM mail_outbox WHERE attempts=1 AND sent_at IS NULL AND next_attempt_at>now()');
+    assert.equal(retry.rowCount, 1);
+  } finally { mailer.send = original; }
+});

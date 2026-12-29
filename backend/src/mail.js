@@ -5,6 +5,7 @@ import { transaction } from './db.js';
 export function createMailer(config) {
   const transport = config.mailMode === 'smtp' ? nodemailer.createTransport({
     host: config.smtpHost, port: config.smtpPort, secure: config.smtpSecure,
+    requireTLS: config.environment === 'production' && !config.smtpSecure,
     auth: config.smtpUser ? { user: config.smtpUser, pass: config.smtpPass } : undefined,
     connectionTimeout: 10000, socketTimeout: 15000
   }) : null;

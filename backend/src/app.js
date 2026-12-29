@@ -38,7 +38,7 @@ export function createApp(db, config, mailer) {
   }
   app.use((error, _req, res, _next) => {
     const status = error.status || 500;
-    if (status >= 500) console.error(error);
+    if (status >= 500 && !(error instanceof HttpError)) console.error(error);
     res.status(status).json({ error: status >= 500 && !(error instanceof HttpError) ? 'Internal server error' : error.message });
   });
   return app;

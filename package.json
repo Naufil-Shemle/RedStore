@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "setup": "npm install --prefix frontend && npm install --prefix backend",
+    "setup": "npm ci --include=dev --prefix frontend && npm ci --include=dev --prefix backend",
     "dev": "concurrently -k \"npm --prefix backend run dev\" \"npm --prefix frontend run dev\"",
     "build": "npm --prefix frontend run build",
     "start": "npm --prefix backend run start",
