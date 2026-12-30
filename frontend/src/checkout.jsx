@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { useStore } from './store';
 import { send, money } from './api';
 import { OrderSummary } from './shop-pages';
+import { RazorpayCheckout } from './razorpay-checkout';
 import './payment-dialog.css';
 import './checkout.css';
 
@@ -101,7 +102,7 @@ export function Payment() {
   return <section className="small-container page"><h1>Custom Payment Gateway</h1>
     {pending ? <div className="panel"><p>Pending payment for {money(pending.totalPaise)}.</p><div className="actions">
       <Link className="btn" to="/verify">Resume verification</Link><button className="secondary" disabled={busy} onClick={cancel}>Cancel payment</button>
-    </div></div> : <><OrderSummary/><form className="panel payment-form" onSubmit={submit}>
+    </div></div> : <><OrderSummary/><RazorpayCheckout onError={setError}/><form className="panel payment-form" onSubmit={submit}>
       <h2>Demo card payment</h2><p>Only fictional demo cards are accepted. No real card details are needed.</p>
       <label>Demo card ID<input name="cardId" placeholder="DEMO-1001" pattern="DEMO-[0-9]{4}" required/></label>
       <label>Valid until<input type="date" name="validUntil" required/></label>

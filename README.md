@@ -1,8 +1,8 @@
 # RedStore
 
-A sportswear storefront with a simulated card gateway. The interface adapts the original RedStore HTML and CSS design in `legacy/` and `frontend/src/original.css`. The application uses React, Vite, Tailwind CSS, Express, PostgreSQL and `pg`.
+A sportswear storefront with a simulated card gateway and optional Razorpay Test Mode checkout. The interface adapts the original RedStore HTML and CSS design in `legacy/` and `frontend/src/original.css`. The application uses React, Vite, Tailwind CSS, Express, PostgreSQL and `pg`.
 
-The gateway accepts fictional `DEMO-…` cards only. It never collects real card numbers, CVVs or money. Email OTPs authorize a simulated balance deduction. Successful purchases create an order, a transaction and a queued receipt.
+The local demo gateway accepts fictional `DEMO-…` cards only. Email OTPs authorize a simulated balance deduction. Optional Razorpay Test Mode opens Razorpay's checkout for test cards. Successful purchases create an order, a transaction and a queued receipt.
 
 All amounts use Indian rupees (INR). PostgreSQL stores integer paise, where 100 paise equals ₹1. For example, `price_paise = 5000` displays as ₹50.00. The storefront and email receipts format these values using Indian number grouping.
 
@@ -111,6 +111,28 @@ To reset one demo balance in a disposable local database, connect to `redstore` 
 Console mode prints OTPs and receipts to the backend terminal for development. To deliver email, set `MAIL_MODE=smtp`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS` and `MAIL_FROM` in `backend/.env`. Use credentials and a sender address accepted by your SMTP provider. Port 465 commonly uses `SMTP_SECURE=true`. Port 587 commonly uses `false` with STARTTLS. Restart the backend after changing the file.
 
 An OTP is sent during the request. Receipts are stored in `mail_outbox` and delivered by a worker every 15 seconds. Failed receipt sends are retried with backoff. A crash after SMTP accepts a message can result in a duplicate receipt. Production requires SMTP and HTTPS.
+
+## Razorpay Test Mode
+
+RedStore can open Razorpay Standard Checkout for card payments. The original demo-card flow remains available for local learning. Razorpay test payments do not move real money.
+
+1. Put your test credentials in `backend/.env`. Use a key ID beginning with `rzp_test_` and its matching secret. Keep the secret private.
+
+   ```env
+   RAZORPAY_KEY_ID=rzp_test_your_key
+   RAZORPAY_KEY_SECRET=your_matching_secret
+   ```
+
+2. Run `npm run db:migrate` to add the Razorpay order mapping and payment provider fields. Restart the backend with `npm run dev`.
+3. Sign in, add a product to the cart, select **Buy Now**, and continue to payment. Select **Pay by card with Razorpay**.
+4. Use a [Razorpay test card](https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps#cards), such as `4100 2800 0000 1007`, with any future expiry and a random CVV. Never enter real card details in Test Mode.
+5. After payment, RedStore verifies the signature and checks the captured payment with Razorpay before saving the order, transaction and receipt. If capture is delayed, use **Check payment status**. A closed checkout can be resumed in the same browser. Starting a new checkout leaves the old Razorpay order pending, so check its status first.
+
+### Optional webhook recovery
+
+For recovery when the browser closes, configure a public HTTPS URL ending in `/api/razorpay/webhook` in the Razorpay Test Mode dashboard and subscribe to `payment.captured`. Use a public staging URL or an approved tunnel for local development. Set the same webhook signing secret in `RAZORPAY_WEBHOOK_SECRET` in `backend/.env` and restart the backend. The webhook verifies the raw request signature and handles duplicate deliveries.
+
+Without a webhook secret, browser verification and manual status checks still work. A payment may remain pending until checked if the browser closes. This integration accepts test keys only. Live payments require a separate production review and activation.
 
 ## Tests and build
 

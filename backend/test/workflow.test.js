@@ -1,6 +1,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import pg from 'pg';
 import request from 'supertest';
 import { config } from '../src/config.js';
@@ -107,4 +107,48 @@ test('mail failures expire the challenge and schedule receipt retries', async ()
     const retry = await db.query('SELECT 1 FROM mail_outbox WHERE attempts=1 AND sent_at IS NULL AND next_attempt_at>now()');
     assert.equal(retry.rowCount, 1);
   } finally { mailer.send = original; }
+});
+
+test('Razorpay verifies ownership, capture and webhook signatures and settles only once', async () => {
+  const secret = 'test-api-secret';
+  const webhookSecret = 'test-webhook-secret';
+  const sign = (body, key) => createHmac('sha256', key).update(body).digest('hex');
+  let payment;
+  const gateway = {
+    orders: {
+      async create(input) {
+        assert.equal(input.currency, 'INR');
+        assert.equal(input.amount, 5000);
+        payment = { id: 'pay_Test123', order_id: 'order_Test123', amount: input.amount,
+          currency: 'INR', method: 'card', status: 'authorized' };
+        return { id: payment.order_id };
+      },
+      async fetchPayments() { return { items: [payment] }; }
+    },
+    payments: { async fetch(id) { assert.equal(id, payment.id); return payment; } }
+  };
+  const gatewayApp = createApp(db, { ...settings, razorpayKeyId: 'rzp_test_Test123',
+    razorpayKeySecret: secret, razorpayWebhookSecret: webhookSecret }, mailer, { razorpayClient: gateway });
+  const buyer = request.agent(gatewayApp), other = request.agent(gatewayApp);
+  assert.equal((await post(buyer, '/auth/login', { email: 'alice@example.com', password: 'test-password-123' })).status, 200);
+  assert.equal((await post(other, '/auth/login', { email: 'bob@example.com', password: 'test-password-123' })).status, 200);
+  const created = await post(buyer, '/razorpay/orders', { items: [{ productId: 1, quantity: 1 }] });
+  assert.equal(created.status, 201);
+  const { orderId, razorpayOrderId } = created.body;
+  const response = { razorpay_order_id: razorpayOrderId, razorpay_payment_id: payment.id,
+    razorpay_signature: sign(`${razorpayOrderId}|${payment.id}`, secret) };
+  assert.equal((await post(other, `/razorpay/orders/${orderId}/verify`, response)).status, 404);
+  assert.equal((await post(buyer, `/razorpay/orders/${orderId}/verify`, { ...response, razorpay_signature: '0'.repeat(64) })).status, 400);
+  assert.equal((await post(buyer, `/razorpay/orders/${orderId}/verify`, response)).body.status, 'pending');
+  payment.status = 'captured';
+  const raw = JSON.stringify({ event: 'payment.captured', payload: { payment: { entity: payment } } });
+  const webhook = signature => request(gatewayApp).post('/api/razorpay/webhook')
+    .set('Content-Type', 'application/json').set('x-razorpay-signature', signature).send(raw);
+  assert.equal((await webhook('0'.repeat(64))).status, 400);
+  assert.equal((await webhook(sign(raw, webhookSecret))).status, 200);
+  assert.equal((await webhook(sign(raw, webhookSecret))).status, 200);
+  const verified = await post(buyer, `/razorpay/orders/${orderId}/verify`, response);
+  assert.equal(verified.body.status, 'paid');
+  assert.equal((await post(buyer, `/razorpay/orders/${orderId}/check`)).body.transactionId, verified.body.transactionId);
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM payments WHERE order_id=$1 AND provider=$2', [orderId, 'razorpay'])).rows[0].n, 1);
 });
