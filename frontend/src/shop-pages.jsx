@@ -12,7 +12,7 @@ export function Quantity({ value, onChange, disabled = false }) {
 export function ProductCard({ product }) {
   return <article className="col-4 product-card"><Link to={`/products/${product.id}`}>
     <img src={product.image} alt={product.name}/><h4>{product.name}</h4></Link>
-    <div className="rating" aria-label="Featured sportswear">★★★★<span>☆</span></div><p>{money(product.price_cents)}</p>
+    <div className="rating" aria-label="Featured sportswear">★★★★<span>☆</span></div><p>{money(product.price_paise)}</p>
   </article>;
 }
 export function Home() {
@@ -42,7 +42,7 @@ export function Home() {
 export function Products() {
   const { products, catalogError } = useStore();
   const [sort, setSort] = useState('default');
-  const sorted = [...products].sort((a,b) => sort === 'low' ? a.price_cents - b.price_cents : sort === 'high' ? b.price_cents - a.price_cents : sort === 'name' ? a.name.localeCompare(b.name) : a.id - b.id);
+  const sorted = [...products].sort((a,b) => sort === 'low' ? a.price_paise - b.price_paise : sort === 'high' ? b.price_paise - a.price_paise : sort === 'name' ? a.name.localeCompare(b.name) : a.id - b.id);
   return <section className="small-container page"><div className="section-heading"><h1>All Products</h1>
     <label>Sort <select value={sort} onChange={e => setSort(e.target.value)}><option value="default">Default</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option><option value="name">Name</option></select></label></div>
     {catalogError && <p role="alert">{catalogError}</p>}<div className="row product-grid">{sorted.map(p => <ProductCard key={p.id} product={p}/>)}</div>
@@ -62,7 +62,7 @@ export function ProductDetail() {
   return <section className="small-container page"><p><Link to="/">Home</Link> / <Link to="/products">Products</Link> / {product.name}</p>
     <div className="row detail-row"><div className="col-2"><img className="detail-image" src={images[gallery] || product.image} alt={product.name}/>
       {images.length > 1 && <div className="thumbs">{images.map((img, i) => <button key={img} onClick={() => setGallery(i)} aria-label={`View product image ${i + 1}`} aria-pressed={gallery === i}><img src={img} alt=""/></button>)}</div>}
-    </div><div className="col-2 detail-copy"><h1>{product.name}</h1><h3>{money(product.price_cents)}</h3>
+    </div><div className="col-2 detail-copy"><h1>{product.name}</h1><h3>{money(product.price_paise)}</h3>
       <div className="actions"><Quantity value={quantity} onChange={setQuantity}/><button className="btn" disabled={busy} onClick={addItem}>Add to Cart</button></div>
       <h3>Product Details</h3><p>{product.description}</p></div></div>
     <h2 className="title">Related Products</h2><div className="row product-grid">{products.filter(p => p.id !== product.id).slice(0,4).map(p => <ProductCard key={p.id} product={p}/>)}</div>
@@ -71,7 +71,7 @@ export function ProductDetail() {
 export function Cart() {
   const { cart, products, updateCart, busy, catalogError } = useStore();
   const rows = cart.map(i => ({ ...i, product: products.find(p => p.id === i.productId) })).filter(i => i.product);
-  const total = rows.reduce((n,i) => n + i.product.price_cents * i.quantity, 0);
+  const total = rows.reduce((n,i) => n + i.product.price_paise * i.quantity, 0);
   const count = cart.reduce((n, i) => n + i.quantity, 0);
   const change = (id, quantity) => updateCart(cart.map(i => i.productId === id ? { ...i, quantity } : i));
   return <section className="small-container page cart-view">
@@ -91,10 +91,10 @@ export function Cart() {
       <div className="cart-items"><h2>Items in your bag</h2>
         {rows.map(i => <article className="cart-item" key={i.productId}>
           <Link to={`/products/${i.productId}`} className="cart-item-image"><img src={i.product.image} alt={i.product.name}/></Link>
-          <div className="cart-item-info"><Link to={`/products/${i.productId}`}>{i.product.name}</Link><p>{money(i.product.price_cents)} each</p>
+          <div className="cart-item-info"><Link to={`/products/${i.productId}`}>{i.product.name}</Link><p>{money(i.product.price_paise)} each</p>
             <button className="text-button" disabled={busy} onClick={() => updateCart(cart.filter(c => c.productId !== i.productId))}>Remove</button></div>
           <div className="cart-item-quantity"><span>Quantity</span><Quantity value={i.quantity} disabled={busy} onChange={q => change(i.productId,q)}/></div>
-          <strong className="cart-item-total">{money(i.product.price_cents * i.quantity)}</strong>
+          <strong className="cart-item-total">{money(i.product.price_paise * i.quantity)}</strong>
         </article>)}
       </div>
       <aside className="cart-summary"><h2>Order summary</h2><div className="summary-line"><span>Items</span><span>{count}</span></div>
@@ -108,6 +108,6 @@ export function OrderSummary() {
   const { cart, products } = useStore();
   const rows = cart.map(i => ({ ...i, product: products.find(p => p.id === i.productId) })).filter(i => i.product);
   return <div className="panel"><h2>Order Summary</h2>{rows.map(i => <div className="summary-line" key={i.productId}>
-    <span>{i.product.name} × {i.quantity}</span><strong>{money(i.product.price_cents * i.quantity)}</strong></div>)}
-    <div className="summary-line total"><strong>Total</strong><strong>{money(rows.reduce((n,i) => n + i.product.price_cents * i.quantity, 0))}</strong></div></div>;
+    <span>{i.product.name} × {i.quantity}</span><strong>{money(i.product.price_paise * i.quantity)}</strong></div>)}
+    <div className="summary-line total"><strong>Total</strong><strong>{money(rows.reduce((n,i) => n + i.product.price_paise * i.quantity, 0))}</strong></div></div>;
 }

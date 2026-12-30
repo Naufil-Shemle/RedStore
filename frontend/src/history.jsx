@@ -15,14 +15,14 @@ function OrderRecord({ order, transactionView = false }) {
     <div className="history-items">
       {order.items.map(item => <div className="history-item" key={item.productId}>
         <img src={item.image} alt=""/>
-        <div className="history-item-name"><strong>{item.name}</strong><p>Qty {item.quantity} · {money(item.unitCents)} each</p></div>
-        <strong className="history-item-price">{money(item.unitCents * item.quantity)}</strong>
+        <div className="history-item-name"><strong>{item.name}</strong><p>Qty {item.quantity} · {money(item.unitPaise)} each</p></div>
+        <strong className="history-item-price">{money(item.unitPaise * item.quantity)}</strong>
       </div>)}
     </div>
     <div className="history-card-footer">
       <div className="history-id"><p className="history-label">{transactionView ? 'Order ID' : 'Transaction ID'}</p>
         <p className="identifier">{transactionView ? order.order_id : order.transaction_id}</p></div>
-      <div className="history-total"><p className="history-label">Total paid</p><strong>{money(order.total_cents)}</strong></div>
+      <div className="history-total"><p className="history-label">Total paid</p><strong>{money(order.total_paise)}</strong></div>
     </div>
     {!transactionView && <Link className="history-link" to={`/transactions?transaction=${encodeURIComponent(order.transaction_id)}`}>View transaction →</Link>}
   </article>;
@@ -61,7 +61,7 @@ export function History({ transactions = false }) {
     setParams(id ? { transaction: id } : {});
   }
   function clear() { setDraft(''); setResult(null); setParams({}); }
-  const total = orders?.reduce((sum, order) => sum + order.total_cents, 0) || 0;
+  const total = orders?.reduce((sum, order) => sum + order.total_paise, 0) || 0;
   const currentResult = result?.query === query ? result : null;
   return <section className="small-container page history-page">
     <div className="history-intro"><div><p className="history-eyebrow">Your RedStore account</p>

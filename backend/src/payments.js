@@ -26,12 +26,12 @@ function matches(otp, salt, hash, config) {
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 async function checkCard(client, cardId, validUntil, amount, lock = false) {
-  const { rows } = await client.query(`SELECT id,valid_until::text,active,balance_cents,valid_until>=CURRENT_DATE AS current
+  const { rows } = await client.query(`SELECT id,valid_until::text,active,balance_paise,valid_until>=CURRENT_DATE AS current
     FROM demo_cards WHERE id=$1 ${lock ? 'FOR UPDATE' : ''}`, [cardId]);
   const card = rows[0];
   if (!card || !card.active) throw new HttpError(400, 'Demo card is missing or inactive');
   if (card.valid_until !== validUntil || !card.current) throw new HttpError(400, 'Demo card validity date is incorrect or expired');
-  if (card.balance_cents < amount) throw new HttpError(400, 'Insufficient simulated balance');
+  if (card.balance_paise < amount) throw new HttpError(400, 'Insufficient simulated balance');
   return card;
 }
 async function sendChallenge(db, mailer, intentId, c, email) {
@@ -55,18 +55,18 @@ export function paymentRoutes(db, config, mailer) {
       if (recent.rowCount) throw new HttpError(429, 'Wait 60 seconds before requesting another code');
       const products = await productRows(client, input.items);
       const byId = new Map(products.map(p => [p.id,p]));
-      const total = input.items.reduce((sum, i) => sum + byId.get(i.productId).price_cents * i.quantity, 0);
+      const total = input.items.reduce((sum, i) => sum + byId.get(i.productId).price_paise * i.quantity, 0);
       await checkCard(client, input.cardId, input.validUntil, total);
       const orderId = randomUUID(), intentId = randomUUID();
-      await client.query("INSERT INTO orders(id,user_id,total_cents,status) VALUES($1,$2,$3,'pending')", [orderId,req.userId,total]);
+      await client.query("INSERT INTO orders(id,user_id,total_paise,status) VALUES($1,$2,$3,'pending')", [orderId,req.userId,total]);
       for (const i of input.items) {
         const p = byId.get(i.productId);
-        await client.query('INSERT INTO order_items(order_id,product_id,name,image,unit_cents,quantity) VALUES($1,$2,$3,$4,$5,$6)',
-          [orderId,p.id,p.name,p.image,p.price_cents,i.quantity]);
+        await client.query('INSERT INTO order_items(order_id,product_id,name,image,unit_paise,quantity) VALUES($1,$2,$3,$4,$5,$6)',
+          [orderId,p.id,p.name,p.image,p.price_paise,i.quantity]);
       }
       await client.query(`INSERT INTO payment_intents(id,order_id,card_id,otp_hash,otp_salt,otp_expires_at,sent_at)
         VALUES($1,$2,$3,$4,$5,now()+interval '5 minutes',now())`, [intentId,orderId,input.cardId,c.hash,c.salt]);
-      return { intentId, orderId, totalCents: total, email: user.email };
+      return { intentId, orderId, totalPaise: total, email: user.email };
     });
     await sendChallenge(db, mailer, result.intentId, c, result.email);
     res.status(201).json(result);
@@ -102,14 +102,14 @@ export function paymentRoutes(db, config, mailer) {
     const id = parse(idSchema, req.params.id);
     const { otp } = parse(z.object({ otp: z.string().regex(/^\d{6}$/) }), req.body);
     const result = await transaction(db, async client => {
-      const { rows } = await client.query(`SELECT i.*,o.id AS order_id,o.status,o.total_cents,
+      const { rows } = await client.query(`SELECT i.*,o.id AS order_id,o.status,o.total_paise,
         i.otp_expires_at<=now() AS expired FROM payment_intents i JOIN orders o ON o.id=i.order_id
         WHERE i.id=$1 AND o.user_id=$2 FOR UPDATE OF i,o`, [id,req.userId]);
       const intent = rows[0];
       if (!intent) throw new HttpError(404, 'Payment intent not found');
       if (intent.status === 'paid') {
         const payment = (await client.query('SELECT transaction_id FROM payments WHERE order_id=$1', [intent.order_id])).rows[0];
-        return { orderId: intent.order_id, transactionId: payment.transaction_id, totalCents: intent.total_cents };
+        return { orderId: intent.order_id, transactionId: payment.transaction_id, totalPaise: intent.total_paise };
       }
       if (intent.status !== 'pending') throw new HttpError(409, 'Order was cancelled');
       if (intent.expired) throw new HttpError(400, 'Code expired. Request a new code.');
@@ -119,18 +119,18 @@ export function paymentRoutes(db, config, mailer) {
         return { invalid: true };
       }
       const card = (await client.query('SELECT valid_until::text FROM demo_cards WHERE id=$1', [intent.card_id])).rows[0];
-      await checkCard(client, intent.card_id, card.valid_until, intent.total_cents, true);
-      const sum = (await client.query('SELECT sum(unit_cents::bigint*quantity)::text AS total FROM order_items WHERE order_id=$1', [intent.order_id])).rows[0].total;
-      if (Number(sum) !== intent.total_cents) throw new HttpError(409, 'Order total mismatch');
+      await checkCard(client, intent.card_id, card.valid_until, intent.total_paise, true);
+      const sum = (await client.query('SELECT sum(unit_paise::bigint*quantity)::text AS total FROM order_items WHERE order_id=$1', [intent.order_id])).rows[0].total;
+      if (Number(sum) !== intent.total_paise) throw new HttpError(409, 'Order total mismatch');
       const transactionId = `TX-${randomUUID().toUpperCase()}`;
-      await client.query('UPDATE demo_cards SET balance_cents=balance_cents-$2 WHERE id=$1', [intent.card_id,intent.total_cents]);
+      await client.query('UPDATE demo_cards SET balance_paise=balance_paise-$2 WHERE id=$1', [intent.card_id,intent.total_paise]);
       await client.query("UPDATE orders SET status='paid',paid_at=now() WHERE id=$1", [intent.order_id]);
-      await client.query('INSERT INTO payments(id,transaction_id,order_id,card_id,amount_cents) VALUES($1,$2,$3,$4,$5)',
-        [randomUUID(),transactionId,intent.order_id,intent.card_id,intent.total_cents]);
+      await client.query('INSERT INTO payments(id,transaction_id,order_id,card_id,amount_paise) VALUES($1,$2,$3,$4,$5)',
+        [randomUUID(),transactionId,intent.order_id,intent.card_id,intent.total_paise]);
       await client.query('INSERT INTO mail_outbox(id,order_id) VALUES($1,$2)', [randomUUID(),intent.order_id]);
       await client.query(`DELETE FROM cart_items c USING order_items i WHERE i.order_id=$1 AND c.user_id=$2 AND c.product_id=i.product_id AND c.quantity<=i.quantity`, [intent.order_id,req.userId]);
       await client.query(`UPDATE cart_items c SET quantity=c.quantity-i.quantity FROM order_items i WHERE i.order_id=$1 AND c.user_id=$2 AND c.product_id=i.product_id AND c.quantity>i.quantity`, [intent.order_id,req.userId]);
-      return { orderId: intent.order_id, transactionId, totalCents: intent.total_cents };
+      return { orderId: intent.order_id, transactionId, totalPaise: intent.total_paise };
     });
     if (result.invalid) throw new HttpError(400, 'Incorrect code');
     res.json(result);

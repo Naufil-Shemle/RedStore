@@ -8,7 +8,16 @@ import './checkout.css';
 
 const pendingKey = id => `redstore-pending-${id}`;
 const successKey = id => `redstore-success-${id}`;
-function read(key) { try { return JSON.parse(sessionStorage.getItem(key) || 'null'); } catch { return null; } }
+function read(key) {
+  try {
+    const value = JSON.parse(sessionStorage.getItem(key) || 'null');
+    if (value && value.totalPaise === undefined && value.totalCents !== undefined) {
+      value.totalPaise = value.totalCents;
+      delete value.totalCents;
+    }
+    return value;
+  } catch { return null; }
+}
 function PaymentErrorDialog({ message, onDismiss }) {
   const dialog = useRef(null);
   useEffect(() => {
@@ -35,7 +44,7 @@ export function Checkout() {
   const [editing, setEditing] = useState(false);
   const rows = cart.map(item => ({ ...item, product: products.find(p => p.id === item.productId) }));
   const ready = rows.every(item => item.product);
-  const total = rows.reduce((sum, item) => sum + (item.product?.price_cents || 0) * item.quantity, 0);
+  const total = rows.reduce((sum, item) => sum + (item.product?.price_paise || 0) * item.quantity, 0);
   function changeQuantity(id, quantity) {
     if (quantity < 1 || quantity > 20) return;
     updateCart(cart.map(item => item.productId === id ? { ...item, quantity } : item));
@@ -50,7 +59,7 @@ export function Checkout() {
       {!ready ? <p role="status">{catalogError || 'Loading products…'}</p> : <>
         <div className="checkout-items">{rows.map(item => <article className="checkout-item" key={item.productId}>
           <img src={item.product.image} alt=""/>
-          <div className="checkout-item-details"><h3>{item.product.name}</h3><p>{money(item.product.price_cents)} each</p>
+          <div className="checkout-item-details"><h3>{item.product.name}</h3><p>{money(item.product.price_paise)} each</p>
             {editing ? <div className="checkout-item-controls">
               <div className="checkout-stepper" role="group" aria-label={`Quantity for ${item.product.name}`}>
                 <button type="button" aria-label={`Decrease quantity of ${item.product.name}`} disabled={busy || item.quantity <= 1} onClick={() => changeQuantity(item.productId, item.quantity - 1)}>−</button>
@@ -59,7 +68,7 @@ export function Checkout() {
               </div>
               <button type="button" className="text-button" disabled={busy} onClick={() => removeItem(item.productId)}>Remove</button>
             </div> : <p>Quantity {item.quantity}</p>}
-          </div><strong>{money(item.product.price_cents * item.quantity)}</strong>
+          </div><strong>{money(item.product.price_paise * item.quantity)}</strong>
         </article>)}</div>
         <div className="summary-line total"><strong>Total</strong><strong>{money(total)}</strong></div>
       </>}
@@ -90,7 +99,7 @@ export function Payment() {
   }
   if (!cart.length && !pending) return <Navigate to="/cart" replace/>;
   return <section className="small-container page"><h1>Custom Payment Gateway</h1>
-    {pending ? <div className="panel"><p>Pending payment for {money(pending.totalCents)}.</p><div className="actions">
+    {pending ? <div className="panel"><p>Pending payment for {money(pending.totalPaise)}.</p><div className="actions">
       <Link className="btn" to="/verify">Resume verification</Link><button className="secondary" disabled={busy} onClick={cancel}>Cancel payment</button>
     </div></div> : <><OrderSummary/><form className="panel payment-form" onSubmit={submit}>
       <h2>Demo card payment</h2><p>Only fictional demo cards are accepted. No real card details are needed.</p>
@@ -137,7 +146,7 @@ export function Verify() {
     catch (e) { setError(e.message); } finally { setBusy(false); }
   }
   return <section className="small-container page"><form className="panel payment-form" onSubmit={verify}>
-    <h1>Verify Payment</h1><p>Enter the six-digit code sent to {user.email}.</p><p>Order total {money(pending.totalCents)}</p>
+    <h1>Verify Payment</h1><p>Enter the six-digit code sent to {user.email}.</p><p>Order total {money(pending.totalPaise)}</p>
     <label>Email code<input name="otp" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength="6" required/></label>
     <div className="actions"><button className="btn" disabled={busy}>Confirm payment</button>
       <button className="secondary" type="button" disabled={busy || wait > 0} onClick={resend}>{wait ? `Resend in ${wait}s` : 'Resend code'}</button>
@@ -149,7 +158,7 @@ export function Success() {
   const result = read(successKey(user.id));
   if (!result) return <Navigate to="/history" replace/>;
   return <section className="small-container page"><div className="panel"><h1>Payment Successful</h1>
-    <p>Amount {money(result.totalCents)}</p><p className="identifier">Order ID {result.orderId}</p>
+    <p>Amount {money(result.totalPaise)}</p><p className="identifier">Order ID {result.orderId}</p>
     <p className="identifier">Transaction ID {result.transactionId}</p><p>Your receipt will be sent to {user.email}.</p>
     <div className="actions"><Link className="btn" to="/history">Purchase History</Link><Link to="/products">Continue shopping</Link></div>
   </div></section>;

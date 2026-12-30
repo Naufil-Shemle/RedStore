@@ -4,6 +4,8 @@ A sportswear storefront with a simulated card gateway. The interface adapts the 
 
 The gateway accepts fictional `DEMO-…` cards only. It never collects real card numbers, CVVs or money. Email OTPs authorize a simulated balance deduction. Successful purchases create an order, a transaction and a queued receipt.
 
+All amounts use Indian rupees (INR). PostgreSQL stores integer paise, where 100 paise equals ₹1. For example, `price_paise = 5000` displays as ₹50.00. The storefront and email receipts format these values using Indian number grouping.
+
 ## Requirements
 
 - Node.js 22 or later and npm
@@ -70,6 +72,10 @@ npm run db:seed
 
 Migrations run once per database and are recorded in `schema_migrations`. Seeding updates the catalog and inserts missing demo cards. It preserves existing card balances and status.
 
+### Upgrading an existing database to INR
+
+Stop the development server, back up your database, then run `npm run db:migrate` and restart with `npm run dev`. Migration `003_rename_money_to_paise.sql` renames the monetary columns without changing their values. Existing demo amounts are now interpreted as paise. For example, an old value of `5000` now means ₹50.00. No currency conversion is performed. Review your catalog prices and historical demo transactions before using the database for anything beyond testing. Running the seed command also updates catalog prices from `backend/src/catalog.js`.
+
 ### 5. Start the application
 
 ```powershell
@@ -92,13 +98,13 @@ The same demo cards are shared by all users of this database. Balances decrease 
 
 | Card ID | Valid until | Initial balance | Purpose |
 | --- | --- | --- | --- |
-| `DEMO-1001` | 2099-12-31 | $10,000.00 | Successful payment |
-| `DEMO-1002` | 2099-12-31 | $2,500.00 | Second funded card |
-| `DEMO-1003` | 2020-12-31 | $1,000.00 | Expired card |
-| `DEMO-1004` | 2099-12-31 | $1.00 | Insufficient balance for seeded products |
-| `DEMO-1005` | 2099-12-31 | $1,000.00 | Inactive card |
+| `DEMO-1001` | 2099-12-31 | ₹10,000.00 | Successful payment |
+| `DEMO-1002` | 2099-12-31 | ₹2,500.00 | Second funded card |
+| `DEMO-1003` | 2020-12-31 | ₹1,000.00 | Expired card |
+| `DEMO-1004` | 2099-12-31 | ₹1.00 | Insufficient balance for seeded products |
+| `DEMO-1005` | 2099-12-31 | ₹1,000.00 | Inactive card |
 
-To reset one demo balance in a disposable local database, connect to `redstore` and run `UPDATE demo_cards SET balance_cents = 1000000 WHERE id = 'DEMO-1001';`.
+To reset one demo balance in a disposable local database, connect to `redstore` and run `UPDATE demo_cards SET balance_paise = 1000000 WHERE id = 'DEMO-1001';`.
 
 ## Email delivery
 

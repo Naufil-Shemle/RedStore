@@ -18,18 +18,18 @@ export function createMailer(config) {
 }
 export async function deliverReceipt(db, mailer) {
   return transaction(db, async client => {
-    const { rows } = await client.query(`SELECT m.id,m.order_id,m.attempts,u.email,u.name,o.total_cents,p.transaction_id
+    const { rows } = await client.query(`SELECT m.id,m.order_id,m.attempts,u.email,u.name,o.total_paise,p.transaction_id
       FROM mail_outbox m JOIN orders o ON o.id=m.order_id JOIN users u ON u.id=o.user_id
       JOIN payments p ON p.order_id=o.id WHERE m.sent_at IS NULL AND m.next_attempt_at<=now()
       ORDER BY m.next_attempt_at LIMIT 1 FOR UPDATE OF m SKIP LOCKED`);
     if (!rows.length) return false;
     const row = rows[0];
-    const items = (await client.query('SELECT name,quantity,unit_cents FROM order_items WHERE order_id=$1 ORDER BY product_id', [row.order_id])).rows;
-    const money = cents => `$${(cents / 100).toFixed(2)}`;
+    const items = (await client.query('SELECT name,quantity,unit_paise FROM order_items WHERE order_id=$1 ORDER BY product_id', [row.order_id])).rows;
+    const money = paise => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(paise / 100);
     try {
       await mailer.send({ to: row.email, subject: `RedStore receipt ${row.transaction_id}`, text:
         `Hello ${row.name},\nPayment confirmed.\nOrder: ${row.order_id}\nTransaction: ${row.transaction_id}\n` +
-        items.map(i => `${i.name} × ${i.quantity} — ${money(i.unit_cents * i.quantity)}`).join('\n') + `\nTotal: ${money(row.total_cents)}` });
+        items.map(i => `${i.name} × ${i.quantity} — ${money(i.unit_paise * i.quantity)}`).join('\n') + `\nTotal: ${money(row.total_paise)}` });
       await client.query('UPDATE mail_outbox SET sent_at=now(),attempts=attempts+1 WHERE id=$1', [row.id]);
     } catch (error) {
       console.error('Receipt delivery failed', row.id, error.message);

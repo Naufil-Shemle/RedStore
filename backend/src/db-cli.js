@@ -21,16 +21,16 @@ export async function migrate(db) {
 export async function seed(db) {
   await transaction(db, async client => {
     for (const p of catalog) {
-      await client.query(`INSERT INTO products(id,name,description,image,price_cents,featured) VALUES($1,$2,$3,$4,$5,$6)
+      await client.query(`INSERT INTO products(id,name,description,image,price_paise,featured) VALUES($1,$2,$3,$4,$5,$6)
         ON CONFLICT(id) DO UPDATE SET name=EXCLUDED.name, description=EXCLUDED.description, image=EXCLUDED.image,
-        price_cents=EXCLUDED.price_cents, featured=EXCLUDED.featured`, [p.id,p.name,p.description,p.image,p.price,p.featured]);
+        price_paise=EXCLUDED.price_paise, featured=EXCLUDED.featured`, [p.id,p.name,p.description,p.image,p.pricePaise,p.featured]);
     }
     for (const card of [
       ['DEMO-1001','2099-12-31',true,1000000], ['DEMO-1002','2099-12-31',true,250000],
       ['DEMO-1003','2020-12-31',true,100000], ['DEMO-1004','2099-12-31',true,100],
       ['DEMO-1005','2099-12-31',false,100000]
     ]) {
-      await client.query('INSERT INTO demo_cards(id,valid_until,active,balance_cents) VALUES($1,$2,$3,$4) ON CONFLICT(id) DO NOTHING', card);
+      await client.query('INSERT INTO demo_cards(id,valid_until,active,balance_paise) VALUES($1,$2,$3,$4) ON CONFLICT(id) DO NOTHING', card);
     }
   });
 }

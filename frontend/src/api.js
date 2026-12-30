@@ -12,5 +12,5 @@ export async function api(path, options = {}) {
   return data;
 }
 export const send = (path, body = {}, method = 'POST') => api(path, { method, body: JSON.stringify(body) });
-export const money = cents => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(cents / 100);
+export const money = paise => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(paise / 100);
 export const dateTime = value => new Date(value).toLocaleString();

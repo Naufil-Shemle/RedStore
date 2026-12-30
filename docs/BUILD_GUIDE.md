@@ -28,7 +28,7 @@ The repository already contains the exact dependency versions and scripts. When 
 
 ## 2. Design the database
 
-Create `backend/migrations/001_initial.sql`. Use UUIDs for users, orders, intents and payments. Store money as integer cents. A $50 product has `price_cents = 5000`.
+Create the migrations in `backend/migrations/` and run them in filename order. Use UUIDs for users, orders, intents and payments. Store INR as integer paise. A ₹50 product has `price_paise = 5000`. The initial migration retains the original column names for compatibility with existing installations. Migration `003_rename_money_to_paise.sql` renames them without changing their values.
 
 | Table | Purpose and relationships |
 | --- | --- |
@@ -89,7 +89,7 @@ The browser never supplies an authoritative price or user ID. Look up prices on 
 
 In `payments.js`, implement `POST /api/payments/intent`. Accept the cart items, fictional card ID and validity date. Validate the input and require an authenticated user.
 
-Within a database transaction, lock the user row to serialize new OTP requests. Check the cooldown for pending orders. Fetch the products, calculate the total in cents, and check the card's active status, date and balance. Insert a pending order and its item snapshots.
+Within a database transaction, lock the user row to serialize new OTP requests. Check the cooldown for pending orders. Fetch the products, calculate the total in paise, and check the card's active status, date and balance. Insert a pending order and its item snapshots.
 
 Generate a six-digit code using Node's `crypto.randomInt`. Generate a random salt. Store an HMAC of the salt and code using `OTP_SECRET`, plus expiry, send time and attempt count. The code itself is sent to the registered email and is never returned by the API.
 

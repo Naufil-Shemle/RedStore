@@ -52,7 +52,7 @@ test('reject invalid, expired, inactive and underfunded cards', async () => {
 
 test('OTP limits, expiry, resend, atomic settlement and ownership', async () => {
   const created = await post(alice, '/payments/intent', card);
-  assert.equal(created.status, 201); assert.equal(created.body.totalCents, 5000);
+  assert.equal(created.status, 201); assert.equal(created.body.totalPaise, 5000);
   const id = created.body.intentId;
   assert.equal((await post(bob, `/payments/${id}/verify`, { otp: code() })).status, 404);
   assert.equal((await post(alice, `/payments/${id}/resend`)).status, 429);
@@ -62,20 +62,20 @@ test('OTP limits, expiry, resend, atomic settlement and ownership', async () => 
   assert.equal((await post(alice, `/payments/${id}/verify`, { otp: code() })).status, 400);
   assert.equal((await post(alice, `/payments/${id}/resend`)).status, 200);
   const otp = code();
-  await db.query("UPDATE demo_cards SET balance_cents=1 WHERE id='DEMO-1001'");
+  await db.query("UPDATE demo_cards SET balance_paise=1 WHERE id='DEMO-1001'");
   assert.equal((await post(alice, `/payments/${id}/verify`, { otp })).status, 400);
-  await db.query("UPDATE demo_cards SET balance_cents=1000000 WHERE id='DEMO-1001'");
+  await db.query("UPDATE demo_cards SET balance_paise=1000000 WHERE id='DEMO-1001'");
   const results = await Promise.all([post(alice, `/payments/${id}/verify`, { otp }), post(alice, `/payments/${id}/verify`, { otp })]);
   assert.deepEqual(results.map(r => r.status), [200,200]);
   assert.equal(results[0].body.transactionId, results[1].body.transactionId);
-  assert.equal((await db.query("SELECT balance_cents FROM demo_cards WHERE id='DEMO-1001'")).rows[0].balance_cents, 995000);
+  assert.equal((await db.query("SELECT balance_paise FROM demo_cards WHERE id='DEMO-1001'")).rows[0].balance_paise, 995000);
   assert.equal((await alice.get('/api/cart')).body.items[0].quantity, 1);
   const tx = results[0].body.transactionId;
   assert.equal((await alice.get(`/api/transactions/${tx}`)).status, 200);
   assert.equal((await bob.get(`/api/transactions/${tx}`)).status, 404);
   assert.equal((await bob.get('/api/orders')).body.orders.length, 0);
   assert.equal(await deliverReceipt(db, mailer), true);
-  assert.match(messages.at(-1).text, /Total: \$50\.00/);
+  assert.match(messages.at(-1).text, /Total: ₹50\.00/);
 });
 
 test('cancelled intent cannot be paid and fifteen consecutive purchases stay consistent', async () => {
@@ -92,7 +92,7 @@ test('cancelled intent cannot be paid and fifteen consecutive purchases stay con
   }
   assert.equal(ids.size, 15);
   assert.equal((await alice.get('/api/orders')).body.orders.length, 16);
-  assert.equal((await db.query("SELECT balance_cents FROM demo_cards WHERE id='DEMO-1001'")).rows[0].balance_cents, 920000);
+  assert.equal((await db.query("SELECT balance_paise FROM demo_cards WHERE id='DEMO-1001'")).rows[0].balance_paise, 920000);
   assert.equal(Number((await db.query('SELECT count(*) FROM payments')).rows[0].count), 16);
 });
 
