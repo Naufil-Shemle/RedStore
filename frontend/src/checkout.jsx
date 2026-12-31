@@ -5,7 +5,7 @@ import { api, send, money } from './api';
 import { OrderSummary } from './shop-pages';
 import { readStorage, writeStorage } from './storage';
 import { RazorpayCheckout, razorpayStorageKey } from './razorpay-checkout';
-import { AccessPrompt, EmailVerificationNotice } from './access-prompt';
+import { AccessPrompt } from './access-prompt';
 import './payment-dialog.css';
 import './checkout.css';
 
@@ -76,7 +76,7 @@ export function Checkout() {
         <div className="summary-line total"><strong>Total</strong><strong>{money(total)}</strong></div>
       </>}
     </div>
-    {!user ? <AccessPrompt title="Sign in to complete your order"
+    {!user ? <AccessPrompt resumeCheckout title="Sign in to complete your order"
       description="Review your cart freely. An account is needed to save your order and continue to payment."/> :
     <form onSubmit={event => {
       event.preventDefault();
@@ -113,7 +113,10 @@ export function Payment() {
     } else if (result.status === 'review') {
       setNotice('This test payment needs review. Check your order history.');
       navigate('/history?status=review', { replace: true });
-    } else setNotice('Saved checkout cancelled.');
+    } else if (result.status === 'refunded') {
+      setNotice('This test payment was refunded.');
+      navigate('/history', { replace: true });
+    } else setNotice(result.gatewayUnconfirmed ? 'Checkout cancelled locally. Its gateway status will be checked when available.' : 'Saved checkout cancelled.');
   }
   useEffect(() => {
     let active = true;
@@ -166,7 +169,6 @@ export function Payment() {
       {ready && <OrderSummary/>}
       {!ready && !gatewayPending && <p role="status">{catalogError || 'Cart products are unavailable.'} {catalogError && <button className="secondary" onClick={loadProducts}>Try again</button>}</p>}
       {!address && !gatewayPending && <p role="status">Add a delivery address at <Link to="/checkout">checkout</Link> before paying.</p>}
-      {!user.email_verified_at && <EmailVerificationNotice email={user.email} accountLink/>}
       <div className={'payment-method-grid' + (gatewayPending ? ' single-method' : '')}>
         {!gatewayPending && <form className="panel payment-form payment-method-card" onSubmit={submit}>
           <p className="payment-method-kicker">Simulated gateway</p>
@@ -174,10 +176,10 @@ export function Payment() {
           <label>Demo card ID<input name="cardId" placeholder="DEMO-1001" pattern="DEMO-[0-9]{4}" required/></label>
           <label>Valid until<input type="date" name="validUntil" required/></label>
           <p className="hint">Try DEMO-1001 with 2099-12-31.</p>
-          <button className="btn" disabled={busy || !ready || !address || !user.email_verified_at}>{busy ? 'Sending…' : 'Send email code'}</button>
+          <button className="btn" disabled={busy || !ready || !address}>{busy ? 'Sending…' : 'Send email code'}</button>
         </form>}
-        {gatewayEnabled ? <RazorpayCheckout cart={cart} user={user} total={total} address={address}
-          ready={ready && !!user.email_verified_at} pending={gatewayPending} setPending={setGatewayPending}
+        {gatewayEnabled || gatewayPending ? <RazorpayCheckout cart={cart} user={user} total={total} address={address} enabled={gatewayEnabled}
+          ready={ready} pending={gatewayPending} setPending={setGatewayPending}
           onComplete={completeGateway} onError={setError}/> :
           <section className="panel payment-method-card"><p className="payment-method-kicker">Test Mode</p><h2>Razorpay card payment</h2>
             <p>{gatewayPending ? 'A saved checkout is waiting. Restore your test keys to check its status.' : 'Configure Razorpay test keys on the backend to enable this option.'}</p></section>}
@@ -193,16 +195,20 @@ export function Verify() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [now, setNow] = useState(Date.now());
+  const [deadline, setDeadline] = useState(0);
+  const [now, setNow] = useState(() => performance.now());
   useEffect(() => {
-    api('/payments/pending').then(data => setPending(data.pending)).catch(e => setError(e.message)).finally(() => setLoading(false));
-    const timer = setInterval(() => setNow(Date.now()), 1000);
+    api('/payments/pending').then(data => {
+      setPending(data.pending);
+      setDeadline(performance.now() + (data.pending?.resendAfterSeconds || 0) * 1000);
+    }).catch(e => setError(e.message)).finally(() => setLoading(false));
+    const timer = setInterval(() => setNow(performance.now()), 1000);
     return () => clearInterval(timer);
   }, []);
   if (loading) return <section className="small-container page">Loading payment…</section>;
   if (!pending) return <section className="small-container page">{error && <p role="alert">{error}</p>}<Navigate to="/payment" replace/></section>;
-  const wait = Math.max(0, Math.ceil((new Date(pending.sentAt).getTime() + 60000 - now) / 1000));
-  function recover(e) { if ([404,409].includes(e.status)) { setNotice('This payment is no longer pending.'); navigate('/payment', { replace: true }); } else setError(e.message); }
+  const wait = Math.max(0, Math.ceil((deadline - now) / 1000));
+  function recover(e) { if (e.status === 404 || e.message === 'Order was cancelled') { setNotice(e.message); navigate('/payment', { replace: true }); } else setError(e.message); }
   async function verify(e) {
     e.preventDefault(); setBusy(true); setError('');
     const otp = new FormData(e.currentTarget).get('otp');
@@ -217,8 +223,9 @@ export function Verify() {
   async function resend() {
     setBusy(true); setError('');
     try {
-      await send('/payments/' + pending.intentId + '/resend');
-      setPending({ ...pending, sentAt: new Date().toISOString() }); setNotice('A new code was sent.');
+      const response = await send('/payments/' + pending.intentId + '/resend');
+      const time = performance.now();
+      setNow(time); setDeadline(time + response.resendAfterSeconds * 1000); setNotice('A new code was sent.');
     } catch (e) { recover(e); } finally { setBusy(false); }
   }
   async function cancel() {

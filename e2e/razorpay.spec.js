@@ -8,9 +8,6 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 375, height: 812 
     const email = 'gateway-' + viewport.width + '-' + Date.now() + '@example.com';
     const registered = await page.request.post('/api/auth/register', { headers, data: { name: 'Gateway Tester', email, password: 'browser-password-123' } });
     expect(registered.status()).toBe(201);
-    const mail = await (await page.request.get('/__test/mail?to=' + encodeURIComponent(email))).json();
-    const token = mail.message.text.match(/verify=([a-f0-9]{64})/)[1];
-    expect((await page.request.post('/api/auth/verify', { headers, data: { token } })).status()).toBe(200);
     await page.request.post('/api/cart/items', { headers, data: { productId: 1, quantity: 1 } });
     await page.route('https://checkout.razorpay.com/**', route => route.fulfill({
       contentType: 'application/javascript',

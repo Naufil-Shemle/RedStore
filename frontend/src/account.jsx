@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useStore } from './store';
-import { api, send } from './api';
-import { EmailVerificationNotice } from './access-prompt';
+import { send } from './api';
 import './account.css';
 
 function AccountIcon({ name }) {
@@ -35,9 +34,7 @@ function AccountDashboard({ user, busy, error, signOut }) {
       <button className="secondary account-signout" type="button" disabled={busy} onClick={signOut}>{busy ? 'Signing out…' : 'Sign out'}</button>
     </div>
     {error && <p role="alert">{error}</p>}
-    {!user.email_verified_at && <EmailVerificationNotice email={user.email}/>}
     <div className="panel account-security"><h2>Account security</h2>
-      {user.email_verified_at && <p>Email verified</p>}
       <button className="secondary" onClick={() => setPasswordForm(!passwordForm)}>Change password</button>
       {passwordForm && <form className="account-form" onSubmit={changePassword}>
         <label>Current password<input type="password" name="currentPassword" autoComplete="current-password" required/></label>
@@ -59,7 +56,7 @@ function AccountDashboard({ user, busy, error, signOut }) {
 }
 
 export function Account() {
-  const { user, loading, authenticate, logout, setUser, clearSession } = useStore();
+  const { user, loading, authenticate, logout, clearSession } = useStore();
   const location = useLocation(), navigate = useNavigate();
   const requestedMode = new URLSearchParams(location.search).get('mode');
   const [mode, setMode] = useState(requestedMode === 'register' ? 'register' : 'login');
@@ -71,15 +68,14 @@ export function Account() {
     setError('');
   }, [requestedMode]);
   const params = new URLSearchParams(location.search);
-  const verifyToken = params.get('verify'), resetToken = params.get('reset');
+  const resetToken = params.get('reset');
   async function tokenAction(event) {
     event.preventDefault(); setBusy(true); setError('');
     try {
       const values = Object.fromEntries(new FormData(event.currentTarget));
-      await send('/auth/' + (verifyToken ? 'verify' : 'reset'), { ...values, token: verifyToken || resetToken });
-      if (verifyToken && user) setUser((await api('/auth/me')).user);
+      await send('/auth/reset', { ...values, token: resetToken });
       if (resetToken) clearSession();
-      navigate('/account', { replace: true, state: { message: verifyToken ? 'Email verified.' : 'Password reset. Sign in to continue.' } });
+      navigate('/account', { replace: true, state: { message: 'Password reset. Sign in to continue.' } });
     } catch (e) { setError(e.message); } finally { setBusy(false); }
   }
   async function forgot(event) {
@@ -94,7 +90,7 @@ export function Account() {
     const values = Object.fromEntries(new FormData(event.currentTarget));
     try {
       await authenticate(mode, values);
-      navigate('/', { replace: true });
+      navigate('/', { replace: true, state: { resumeCheckout: Boolean(location.state?.resumeCheckout) } });
     } catch (e) { setError(e.message); } finally { setBusy(false); }
   }
   async function signOut() {
@@ -103,8 +99,8 @@ export function Account() {
   }
   function switchMode(next) { setMode(next); setError(''); setShowPassword(false); }
   if (loading) return <section className="account-shell"><div className="account-container" role="status">Loading account…</div></section>;
-  if (verifyToken || resetToken) return <section className="small-container page"><form className="panel account-form" onSubmit={tokenAction}>
-    <h1>{verifyToken ? 'Verify email' : 'Reset password'}</h1>
+  if (resetToken) return <section className="small-container page"><form className="panel account-form" onSubmit={tokenAction}>
+    <h1>Reset password</h1>
     {resetToken && <label>New password<input type="password" name="password" minLength="8" autoComplete="new-password" required/></label>}
     {error && <p role="alert">{error}</p>}<button className="btn" disabled={busy}>Confirm</button>
   </form></section>;

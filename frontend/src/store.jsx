@@ -69,12 +69,10 @@ export function StoreProvider({ children }) {
     return () => clearTimeout(timer);
   }, [notice]);
   async function authenticate(mode, values) {
-    const { user: current, emailSent } = await send('/auth/' + mode, values);
+    const { user: current } = await send('/auth/' + mode, values);
     identify(current);
     try { await mergeCart(); } catch (error) { setNotice('Cart sync failed. ' + error.message); }
-    if (mode === 'register') setNotice(emailSent
-      ? 'Account created. Check your inbox to verify your email.'
-      : 'Account created. Send a new verification link from Home or Account.');
+    if (mode === 'register') setNotice('Account created. Welcome to RedStore.');
   }
   async function logout() {
     await send('/auth/logout');

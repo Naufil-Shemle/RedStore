@@ -16,13 +16,7 @@ test('responsive storefront and simulated purchase', async ({ page, request }) =
   await page.getByLabel('Password', { exact: true }).fill('browser-password-123');
   await page.getByRole('button', { name: 'Create account' }).click();
   await expect(page).toHaveURL('/');
-  await expect(page.getByRole('heading', { name: 'Verify your email' })).toBeVisible();
-  await expect.poll(async () => (await (await request.get('/__test/mail?to=' + encodeURIComponent(email))).json()).message?.text || '').toContain('verify=');
-  const mail = await (await request.get('/__test/mail?to=' + encodeURIComponent(email))).json();
-  const token = mail.message.text.match(/verify=([a-f0-9]{64})/)[1];
-  await page.goto('/account?verify=' + token);
-  await page.getByRole('button', { name: 'Confirm', exact: true }).click();
-  await expect(page.getByText('Email verified', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Give Your Workout New Style' })).toBeVisible();
   await page.goto('/checkout');
   await page.getByLabel('Delivery address').fill('12 Test Street, Pune');
   await page.getByRole('button', { name: /continue to payment/i }).click();

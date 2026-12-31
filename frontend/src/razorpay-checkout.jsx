@@ -16,11 +16,11 @@ function loadCheckout() {
 }
 export const razorpayStorageKey = id => 'redstore-razorpay-' + id;
 
-export function RazorpayCheckout({ cart, user, total, address, ready, pending, setPending, onComplete, onError }) {
+export function RazorpayCheckout({ cart, user, total, address, ready, enabled = true, pending, setPending, onComplete, onError }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   function handle(result) {
-    if (result.status === 'paid' || result.status === 'review' || result.status === 'cancelled') {
+    if (['paid','review','cancelled','refunded'].includes(result.status)) {
       onComplete(result);
       return true;
     }
@@ -70,10 +70,10 @@ export function RazorpayCheckout({ cart, user, total, address, ready, pending, s
     {pending && <div className="saved-order-summary"><strong>Saved checkout · {money(pending.totalPaise)}</strong>
       {pending.items?.map(item => <p key={item.productId}>{item.name} × {item.quantity}</p>)}</div>}
     <div className="payment-method-actions">
-      <button className="btn" type="button" disabled={busy || (!pending && (!ready || !address))} onClick={open}>
+      <button className="btn" type="button" disabled={busy || !enabled || (!pending && (!ready || !address))} onClick={open}>
         {busy ? 'Please wait…' : pending ? 'Resume Razorpay Checkout' : 'Pay by card with Razorpay'}
       </button>
-      {pending && <><button className="secondary" type="button" disabled={busy} onClick={() => action('check')}>Check payment status</button>
+      {pending && <><button className="secondary" type="button" disabled={busy || !enabled} onClick={() => action('check')}>Check payment status</button>
         <button className="text-button" type="button" disabled={busy} onClick={() => action('cancel')}>Cancel saved checkout</button></>}
     </div>
     {message && <p role="status">{message}</p>}

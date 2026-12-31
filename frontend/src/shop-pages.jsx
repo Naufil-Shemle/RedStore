@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useStore } from './store';
 import { money } from './api';
 import './cart.css';
@@ -12,12 +12,18 @@ export function Quantity({ value, onChange, disabled = false }) {
 export function ProductCard({ product }) {
   return <article className="col-4 product-card"><Link to={`/products/${product.id}`}>
     <img src={product.image} alt={product.name} loading="lazy"/><h4>{product.name}</h4></Link>
-    <p>{money(product.price_paise)}</p>
+    <p>{money(product.price_paise)}</p>{product.stock_quantity === 0 && <p>Out of stock</p>}
   </article>;
 }
 export function Home() {
-  const { products, catalogError, loadProducts } = useStore();
+  const { products, catalogError, loadProducts, cart } = useStore();
+  const location = useLocation();
   return <>
+    {location.state?.resumeCheckout && cart.length > 0 && <div className="small-container page">
+      <section className="access-prompt"><div className="access-copy"><p className="access-kicker">Your shopping bag</p>
+        <h2>Ready to finish your order?</h2><p>Your saved cart is ready to review.</p>
+        <Link className="btn" to="/checkout">Continue to checkout →</Link></div></section>
+    </div>}
     <section className="categories"><div className="small-container"><div className="row category-grid">
       {['T-shirts','Shoes','Bottoms'].map((category, index) => <Link to={'/products?category=' + encodeURIComponent(category)} className="col-3" key={category}><img src={`/images/category-${index + 1}.jpg`} alt={category} loading="lazy"/><h3>{category}</h3></Link>)}
     </div></div></section>
@@ -69,7 +75,7 @@ export function ProductDetail() {
     <div className="row detail-row"><div className="col-2"><img className="detail-image" src={images[gallery] || product.image} alt={product.name}/>
       {images.length > 1 && <div className="thumbs">{images.map((img, i) => <button key={img} onClick={() => setGallery(i)} aria-label={`View product image ${i + 1}`} aria-pressed={gallery === i}><img src={img} alt=""/></button>)}</div>}
     </div><div className="col-2 detail-copy"><h1>{product.name}</h1><h3>{money(product.price_paise)}</h3>
-      <div className="actions"><Quantity value={quantity} onChange={setQuantity}/><button className="btn" disabled={busy} onClick={addItem}>Add to Cart</button></div>
+      <p>{product.stock_quantity === 0 ? "Out of stock" : product.stock_quantity + " available"}</p><div className="actions"><Quantity value={quantity} onChange={setQuantity}/><button className="btn" disabled={busy || quantity > product.stock_quantity} onClick={addItem}>Add to Cart</button></div>
       <h3>Product Details</h3><p>{product.description}</p></div></div>
     <h2 className="title">Related Products</h2><div className="row product-grid">{products.filter(p => p.id !== product.id).slice(0,4).map(p => <ProductCard key={p.id} product={p}/>)}</div>
   </section>;

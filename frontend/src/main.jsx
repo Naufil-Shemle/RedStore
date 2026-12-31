@@ -24,7 +24,7 @@ createRoot(document.getElementById('root')).render(<BrowserRouter><StoreProvider
     <Route element={<Protected/>}>
       <Route path="payment" element={<Payment/>}/>
       <Route path="verify" element={<Verify/>}/><Route path="success" element={<Success/>}/>
-      <Route path="history" element={<History/>}/><Route path="transactions" element={<History transactions/>}/>
+      <Route path="history" element={<History key="purchases"/>}/><Route path="transactions" element={<History key="transactions" transactions/>}/>
     </Route>
     <Route path="*" element={<section className="small-container page"><h1>Page not found</h1><Link to="/">Return home</Link></section>}/>
   </Route>

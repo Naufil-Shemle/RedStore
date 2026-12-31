@@ -2,11 +2,13 @@
 
 A responsive sportswear storefront with a simulated card gateway and optional Razorpay Test Mode checkout. Built with React, Vite, Express and PostgreSQL. Live Razorpay keys are rejected.
 
+See the [code review follow-up](docs/review-followup.md) for the findings, test coverage and remaining limitations.
+
 ## Features
 
 - Product search, category filters, product details and light/dark themes
 - Guest cart, account cart and item-level updates across tabs
-- Registration, email verification, password reset and password change
+- Registration, password reset and password change without account email verification
 - Demo cards, email codes, stock checks, atomic payments and duplicate protection
 - Razorpay Test Mode card checkout, signed verification, capture reconciliation and recovery
 - Resumable pending checkout, receipts, order history, transaction search and demo refunds
@@ -77,16 +79,16 @@ In `backend/.env`, set `APP_ORIGIN` to your PC's address. For example, `APP_ORIG
 npm run dev:lan
 ```
 
-Open that same address on both devices. Request a fresh verification email from Account and open its link. If Windows asks, allow Node.js on private networks only. Some Wi-Fi networks block communication between devices.
+Open that same address on both devices. If Windows asks, allow Node.js on private networks only. Some Wi-Fi networks block communication between devices.
 
 LAN mode exposes the development frontend to your local network. Use it only on a trusted network. For access from outside your network, deploy behind HTTPS and set `APP_ORIGIN` to the public HTTPS address. Restore the loopback origin and use `npm run dev` when testing only on the PC.
 
-Migrations are tracked in `schema_migrations`. Back up an existing database before upgrading. Migration 006 corrects names, images, categories and prices for the 13 seeded product IDs. It preserves orders and card balances. Seeding also updates these catalog entries and inserts missing demo cards. Existing balances are preserved. Previously registered users must verify their email in Account before paying.
+Migrations are tracked in `schema_migrations`. Back up an existing database before upgrading. Migration 006 corrects names, images, categories and prices for the 13 seeded product IDs. It preserves orders and card balances. Seeding also updates these catalog entries and inserts missing demo cards. Existing balances are preserved. Migration 010 removes account email verification and invalidates old verification links. Existing accounts can sign in and pay without verifying their email. Run `npm run db:migrate` after updating.
 
 ## Try a simulated purchase
 
 1. Add a product to the cart and select Buy Now.
-2. Register or sign in. Verify the email using the link printed in the backend terminal in console mode.
+2. Register or sign in. You will return to Home and can continue to checkout from there.
 3. Review the order, enter a delivery address and continue to payment.
 4. Enter `DEMO-1001` and `2099-12-31`. Request an email code.
 5. Copy the six-digit code from the terminal, or check your inbox with SMTP enabled.
@@ -107,16 +109,16 @@ Amounts are stored as integer paise, with 100 paise per rupee. A ₹90 purchase 
 
 ## Email
 
-Console mode prints verification links, reset links, payment codes and receipts to the backend terminal. For SMTP, set `MAIL_MODE=smtp`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS` and `MAIL_FROM` in the private environment file. Port 587 commonly uses `SMTP_SECURE=false` and STARTTLS. Port 465 commonly uses `true`.
+Console mode prints password reset links, payment codes and receipts to the backend terminal. Account email addresses are not verified. Demo card payments still require the code sent to the registered address. For SMTP, set `MAIL_MODE=smtp`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS` and `MAIL_FROM` in the private environment file. Port 587 commonly uses `SMTP_SECURE=false` and STARTTLS. Port 465 commonly uses `true`.
 
 ## Razorpay Test Mode
 
 1. Obtain Test Mode API keys from the Razorpay dashboard. Set `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` in `backend/.env`. The key ID must start with `rzp_test_`. Keep the secret on the backend.
-2. Run `npm run db:migrate` and restart `npm run dev`. Sign in, verify your email, add items and enter a delivery address.
+2. Run `npm run db:migrate` and restart `npm run dev`. Sign in, add items and enter a delivery address.
 3. Choose **Pay by card with Razorpay**. Use a test card from the [Razorpay integration guide](https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps). Never enter real card details.
 4. The server verifies the checkout signature and checks the captured payment before recording the order. The receipt and transaction appear through the same history workflow as demo payments.
 
-Configure a `payment.captured` webhook on a public HTTPS endpoint ending in `/api/razorpay/webhook`. Set its signing secret as `RAZORPAY_WEBHOOK_SECRET` in the backend environment. Configure automatic capture in the Razorpay dashboard. The background worker also checks pending orders and recent paid, cancelled and review orders. Saved checkouts can be resumed or checked from another browser. Cart changes require cancelling the saved checkout before starting a new one.
+Configure `payment.captured` and refund webhooks on a public HTTPS endpoint ending in `/api/razorpay/webhook`. Set its signing secret as `RAZORPAY_WEBHOOK_SECRET` in the backend environment. Configure automatic capture in the Razorpay dashboard. The background worker also checks pending orders and recent paid, cancelled and review orders. A checkout can be cancelled locally during an outage; late captures are flagged for review. Refunds are synchronized from the test gateway. Saved checkouts can be resumed or checked from another browser. Cart changes require cancelling the saved checkout before starting a new one.
 
 Captured non-card, mismatched, duplicate or late payments are recorded for operator review in `razorpay_payment_events`. They are not fulfilled automatically. Review these records in the dashboard and database. Razorpay test payments are managed in the Razorpay dashboard. The demo refund button only applies to simulated card payments.
 

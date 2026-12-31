@@ -48,7 +48,7 @@ export function History({ transactions = false }) {
   const [result, setResult] = useState(null);
   const [searchVersion, setSearchVersion] = useState(0);
   const [page, setPage] = useState(0);
-  const [status, setStatus] = useState(() => ['cancelled','review'].includes(params.get('status')) ? params.get('status') : 'completed');
+  const status = transactions ? 'transactions' : ['cancelled','review'].includes(params.get('status')) ? params.get('status') : 'completed';
   const [count, setCount] = useState(0);
 
   useEffect(() => { setDraft(query); }, [query]);
@@ -99,10 +99,10 @@ export function History({ transactions = false }) {
         <div><p className="history-label">Orders</p><strong>{count}</strong></div>
         <div><p className="history-label">This page</p><strong>{money(total)}</strong></div>
       </div>}
-      {!transactions && <label>Order status <select value={status} onChange={event => { setPage(0); setStatus(event.target.value); }}>
+      {!transactions && <label>Order status <select value={status} onChange={event => { setPage(0); setParams(event.target.value === 'completed' ? {} : { status: event.target.value }); }}>
         <option value="completed">Completed and refunded</option><option value="cancelled">Cancelled</option><option value="review">Needs review</option>
       </select></label>}
-      <h2 className="history-list-title">{transactions ? 'All transactions' : status === 'cancelled' ? 'Cancelled orders' : 'Completed orders'}</h2>
+      <h2 className="history-list-title">{transactions ? 'All transactions' : status === 'cancelled' ? 'Cancelled orders' : status === 'review' ? 'Orders needing review' : 'Completed orders'}</h2>
       {listError ? <p role="alert">{listError}</p> : !orders ? <p>Loading purchases…</p> : orders.length === 0
         ? <div className="history-message">No matching orders yet. <Link className="history-link" to="/products">Browse products →</Link></div>
         : <div className="history-list">{orders.map(order => <OrderRecord key={order.order_id} order={order} transactionView={transactions} onRefund={() => setSearchVersion(v => v + 1)}/>)}</div>}

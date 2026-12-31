@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useStore } from './store';
 import { writeStorage } from './storage';
-import { AccessPrompt, EmailVerificationNotice } from './access-prompt';
+import { AccessPrompt } from './access-prompt';
 
 export function Icon({ name, size = 20 }) {
   const paths = {
@@ -48,9 +48,6 @@ export function Layout() {
       </div></div>}
     </div>
     <main>
-      {location.pathname === '/' && user && !user.email_verified_at && <div className="small-container">
-        <EmailVerificationNotice email={user.email} accountLink/>
-      </div>}
       <Outlet/>
     </main>
     <footer className="footer" id="contact"><div className="container footer-grid">
@@ -68,7 +65,7 @@ export function Protected() {
   if (user) return <Outlet/>;
   const history = ['/history','/transactions'].includes(location.pathname);
   return <div className="small-container page access-gate">
-    <AccessPrompt title={history ? 'Sign in to view your purchases' : 'Sign in to continue payment'}
+    <AccessPrompt resumeCheckout={!history} title={history ? 'Sign in to view your purchases' : 'Sign in to continue payment'}
       description={history ? 'Purchase history and transaction details are private to your account.' : 'An account is required to complete checkout and keep your order secure.'}/>
   </div>;
 }
