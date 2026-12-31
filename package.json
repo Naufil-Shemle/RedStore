@@ -6,13 +6,24 @@
   "scripts": {
     "setup": "npm ci --include=dev --prefix frontend && npm ci --include=dev --prefix backend",
     "dev": "concurrently -k \"npm --prefix backend run dev\" \"npm --prefix frontend run dev\"",
+    "dev:lan": "node scripts/check-lan-origin.js && concurrently -k \"npm --prefix backend run dev\" \"npm --prefix frontend run dev:lan\"",
     "build": "npm --prefix frontend run build",
     "start": "npm --prefix backend run start",
     "db:migrate": "npm --prefix backend run db:migrate",
     "db:seed": "npm --prefix backend run db:seed",
     "test": "npm --prefix backend run test",
-    "check": "npm test && npm run build"
+    "lint": "eslint .",
+    "test:e2e": "npm run build && playwright test",
+    "check": "npm run lint && npm test && npm run build"
   },
-  "devDependencies": { "concurrently": "^9.1.2" },
-  "engines": { "node": ">=22" }
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@playwright/test": "^1.66.1",
+    "concurrently": "^9.1.2",
+    "eslint": "^9.39.5",
+    "globals": "^17.15.1"
+  },
+  "engines": {
+    "node": ">=22"
+  }
 }
