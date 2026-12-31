@@ -1,5 +1,4 @@
 import { readdir, readFile } from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
 import { config } from './config.js';
 import { pool, transaction } from './db.js';
 import { catalog } from './catalog.js';
@@ -21,12 +20,12 @@ export async function migrate(db) {
 export async function seed(db) {
   await transaction(db, async client => {
     for (const p of catalog) {
-      await client.query(`INSERT INTO products(id,name,description,image,price_paise,featured) VALUES($1,$2,$3,$4,$5,$6)
+      await client.query(`INSERT INTO products(id,name,description,image,price_paise,featured,category) VALUES($1,$2,$3,$4,$5,$6,$7)
         ON CONFLICT(id) DO UPDATE SET name=EXCLUDED.name, description=EXCLUDED.description, image=EXCLUDED.image,
-        price_paise=EXCLUDED.price_paise, featured=EXCLUDED.featured`, [p.id,p.name,p.description,p.image,p.pricePaise,p.featured]);
+        price_paise=EXCLUDED.price_paise, featured=EXCLUDED.featured,category=EXCLUDED.category`, [p.id,p.name,p.description,p.image,p.pricePaise,p.featured,p.category]);
     }
     for (const card of [
-      ['DEMO-1001','2099-12-31',true,1000000], ['DEMO-1002','2099-12-31',true,250000],
+      ['DEMO-1001','2099-12-31',true,10000000], ['DEMO-1002','2099-12-31',true,2500000],
       ['DEMO-1003','2020-12-31',true,100000], ['DEMO-1004','2099-12-31',true,100],
       ['DEMO-1005','2099-12-31',false,100000]
     ]) {

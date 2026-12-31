@@ -6,7 +6,8 @@ const env = process.env;
 export const config = {
   environment: env.NODE_ENV || 'development',
   port: Number(env.PORT || 3000),
-  origin: env.APP_ORIGIN || 'http://127.0.0.1:5173',
+  origin: new URL(env.APP_ORIGIN || 'http://127.0.0.1:5173').origin,
+  trustProxyHops: Number(env.TRUST_PROXY_HOPS || 0),
   databaseUrl: env.DATABASE_URL,
   testDatabaseUrl: env.TEST_DATABASE_URL,
   jwtSecret: env.JWT_SECRET,
@@ -23,6 +24,10 @@ export const config = {
   mailFrom: env.MAIL_FROM || 'RedStore <noreply@example.com>'
 };
 export function validateConfig() {
+  if (config.razorpayKeyId && !/^rzp_test_[A-Za-z0-9]+$/.test(config.razorpayKeyId)) {
+    throw new Error('Only Razorpay Test Mode keys are supported');
+  }
+  if (!Number.isInteger(config.trustProxyHops) || config.trustProxyHops < 0 || config.trustProxyHops > 10) throw new Error('TRUST_PROXY_HOPS must be an integer from 0 to 10');
   if (!config.databaseUrl) throw new Error('DATABASE_URL is required');
   for (const [name, value] of [['JWT_SECRET', config.jwtSecret], ['OTP_SECRET', config.otpSecret]]) {
     if (!value || value.length < 32 || value.startsWith('replace-')) throw new Error(`${name} must be a unique random secret of at least 32 characters`);

@@ -6,21 +6,25 @@ import { fileURLToPath } from 'node:url';
 import { authRoutes } from './auth.js';
 import { shopRoutes } from './shop.js';
 import { paymentRoutes } from './payments.js';
-import { razorpayRoutes, razorpayWebhook, createRazorpayClient } from './razorpay.js';
 import { historyRoutes } from './history.js';
 import { HttpError } from './http.js';
+import { createHash } from 'node:crypto';
+import { createRazorpayClient, razorpayRoutes, razorpayWebhook } from './razorpay.js';
 
 export function createApp(db, config, mailer, options = {}) {
   const app = express();
   const razorpay = options.razorpayClient === undefined ? createRazorpayClient(config) : options.razorpayClient;
   app.disable('x-powered-by');
-  app.use(helmet({ contentSecurityPolicy: { directives: {
-    scriptSrc: ["'self'", 'https://checkout.razorpay.com'],
-    frameSrc: ["'self'", 'https://*.razorpay.com'],
-    connectSrc: ["'self'", 'https://*.razorpay.com'],
-    imgSrc: ["'self'", 'data:', 'https://*.razorpay.com']
-  } } }));
-  // Razorpay signs the original request bytes. Register before JSON parsing and origin checks.
+  app.set('trust proxy', config.trustProxyHops || false);
+  app.use(helmet({
+    crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
+    contentSecurityPolicy: { directives: {
+      scriptSrc: ["'self'", 'https://checkout.razorpay.com'],
+      frameSrc: ["'self'", 'https://*.razorpay.com', 'https://*.rzp.io'],
+      connectSrc: ["'self'", 'https://*.razorpay.com', 'https://*.rzp.io'],
+      imgSrc: ["'self'", 'data:', 'https://*.razorpay.com', 'https://*.rzp.io']
+    } }
+  }));
   app.post('/api/razorpay/webhook', express.raw({ type: 'application/json', limit: '64kb' }),
     razorpayWebhook(db, config, razorpay));
   app.use('/api', express.json({ limit: '32kb' }), cookieParser());
@@ -33,7 +37,19 @@ export function createApp(db, config, mailer, options = {}) {
   });
   const limiter = (limit, windowMs) => rateLimit({ limit, windowMs, standardHeaders: 'draft-7', legacyHeaders: false,
     skip: () => config.environment === 'test', message: { error: 'Too many requests. Try again later.' } });
-  app.use('/api/auth', limiter(30, 15 * 60 * 1000), authRoutes(db, config));
+  app.get('/api/health', async (_req, res) => {
+    try { await db.query('SELECT 1'); res.json({ status: 'ok' }); }
+    catch (error) { console.error('Health check failed', error.message); res.status(503).json({ status: 'unavailable' }); }
+  });
+  app.use('/api/auth/login', limiter(10, 15 * 60 * 1000));
+  app.use('/api/auth/register', limiter(10, 15 * 60 * 1000));
+  const accountLimiter = rateLimit({ limit: 10, windowMs: 15 * 60 * 1000, standardHeaders: 'draft-7', legacyHeaders: false,
+    skip: () => config.environment === 'test',
+    keyGenerator: req => createHash('sha256').update(typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : 'invalid').digest('hex'),
+    message: { error: 'Too many attempts for this email. Try again later.' } });
+  app.use(['/api/auth/login','/api/auth/register','/api/auth/forgot-password'], accountLimiter);
+  app.use('/api/auth/forgot-password', limiter(10, 15 * 60 * 1000));
+  app.use('/api/auth', authRoutes(db, config, mailer));
   app.use('/api', shopRoutes(db, config));
   app.use('/api/payments', limiter(120, 15 * 60 * 1000), paymentRoutes(db, config, mailer));
   app.use('/api/razorpay', limiter(120, 15 * 60 * 1000), razorpayRoutes(db, config, razorpay));
@@ -41,9 +57,10 @@ export function createApp(db, config, mailer, options = {}) {
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Endpoint not found')));
   if (config.environment === 'production') {
     const dist = fileURLToPath(new URL('../../frontend/dist/', import.meta.url));
+    app.use('/assets', express.static(`${dist}/assets`, { maxAge: '1y', immutable: true }));
     app.use(express.static(dist));
     app.use((req, res, next) => {
-      if (req.method !== 'GET' || !req.accepts('html')) return next();
+      if (req.method !== 'GET' || !req.accepts('html') || /\.[^/]+$/.test(req.path)) return next();
       res.sendFile('index.html', { root: dist });
     });
   }

@@ -1,0 +1,13 @@
+UPDATE products SET name='Red Printed T-Shirt',image='/images/product-1.jpg',price_paise=69900,category='T-shirts',description='Red Printed T-Shirt for everyday training and active lifestyles.' WHERE id=1;
+UPDATE products SET name='Black Training Tee',image='/images/product-6.jpg',price_paise=79900,category='T-shirts',description='Black Training Tee for everyday training and active lifestyles.' WHERE id=2;
+UPDATE products SET name='Black Running Shoes',image='/images/product-2.jpg',price_paise=149900,category='Shoes',description='Black Running Shoes for everyday training and active lifestyles.' WHERE id=3;
+UPDATE products SET name='Grey Training Joggers',image='/images/product-3.jpg',price_paise=99900,category='Bottoms',description='Grey Training Joggers for everyday training and active lifestyles.' WHERE id=4;
+UPDATE products SET name='Black Trail Shoes',image='/images/product-10.jpg',price_paise=169900,category='Shoes',description='Black Trail Shoes for everyday training and active lifestyles.' WHERE id=5;
+UPDATE products SET name='Training Socks',image='/images/product-7.jpg',price_paise=29900,category='Accessories',description='Training Socks for everyday training and active lifestyles.' WHERE id=6;
+UPDATE products SET name='Sport Metal Watch',image='/images/product-8.jpg',price_paise=129900,category='Accessories',description='Sport Metal Watch for everyday training and active lifestyles.' WHERE id=7;
+UPDATE products SET name='Black Training Joggers',image='/images/product-12.jpg',price_paise=109900,category='Bottoms',description='Black Training Joggers for everyday training and active lifestyles.' WHERE id=8;
+UPDATE products SET name='Grey High-Top Shoes',image='/images/product-5.jpg',price_paise=159900,category='Shoes',description='Grey High-Top Shoes for everyday training and active lifestyles.' WHERE id=9;
+UPDATE products SET name='Navy Training Polo',image='/images/product-4.jpg',price_paise=89900,category='T-shirts',description='Navy Training Polo for everyday training and active lifestyles.' WHERE id=10;
+UPDATE products SET name='Grey Slip-On Sneakers',image='/images/product-11.jpg',price_paise=139900,category='Shoes',description='Grey Slip-On Sneakers for everyday training and active lifestyles.' WHERE id=11;
+UPDATE products SET name='Sport Strap Watch',image='/images/product-9.jpg',price_paise=99900,category='Accessories',description='Sport Strap Watch for everyday training and active lifestyles.' WHERE id=12;
+UPDATE products SET name='Smart Band 4',image='/images/exclusive.png',price_paise=199900,category='Accessories',description='Smart Band 4 for everyday training and active lifestyles.' WHERE id=13;
