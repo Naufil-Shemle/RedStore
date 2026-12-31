@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useStore } from './store';
+import { api, send } from './api';
+import { EmailVerificationNotice } from './access-prompt';
 import './account.css';
 
 function AccountIcon({ name }) {
@@ -14,6 +16,16 @@ function AccountIcon({ name }) {
 }
 
 function AccountDashboard({ user, busy, error, signOut }) {
+  const { clearSession, setNotice } = useStore();
+  const [passwordForm, setPasswordForm] = useState(false);
+  const [actionError, setActionError] = useState('');
+  async function changePassword(event) {
+    event.preventDefault();
+    try {
+      await send('/auth/change-password', Object.fromEntries(new FormData(event.currentTarget)));
+      clearSession(); setNotice('Password changed. Please sign in again.');
+    } catch (e) { setActionError(e.message); }
+  }
   const initials = user.name.trim().split(/\s+/).slice(0, 2).map(part => part[0].toUpperCase()).join('');
   return <section className="account-shell"><div className="account-container">
     <div className="account-intro"><p className="account-kicker">Your RedStore account</p><h1>Account overview</h1><p>Manage your profile and review your purchases.</p></div>
@@ -23,8 +35,21 @@ function AccountDashboard({ user, busy, error, signOut }) {
       <button className="secondary account-signout" type="button" disabled={busy} onClick={signOut}>{busy ? 'Signing out…' : 'Sign out'}</button>
     </div>
     {error && <p role="alert">{error}</p>}
+    {!user.email_verified_at && <EmailVerificationNotice email={user.email}/>}
+    <div className="panel account-security"><h2>Account security</h2>
+      {user.email_verified_at && <p>Email verified</p>}
+      <button className="secondary" onClick={() => setPasswordForm(!passwordForm)}>Change password</button>
+      {passwordForm && <form className="account-form" onSubmit={changePassword}>
+        <label>Current password<input type="password" name="currentPassword" autoComplete="current-password" required/></label>
+        <label>New password<input type="password" name="password" autoComplete="new-password" minLength="8" required/></label>
+        <button className="btn">Update password</button>
+      </form>}
+      {actionError && <p role="alert">{actionError}</p>}
+    </div>
     <h2 className="account-section-title">Your activity</h2>
     <div className="account-shortcuts">
+      <Link className="account-shortcut" to="/payment"><span className="account-shortcut-icon"><AccountIcon name="box"/></span>
+        <span><strong>Pending payment</strong><small>Resume or cancel demo checkout</small></span><span className="account-arrow" aria-hidden="true">→</span></Link>
       <Link className="account-shortcut" to="/history"><span className="account-shortcut-icon"><AccountIcon name="box"/></span>
         <span><strong>Purchase history</strong><small>View your completed orders</small></span><span className="account-arrow" aria-hidden="true">→</span></Link>
       <Link className="account-shortcut" to="/transactions"><span className="account-shortcut-icon"><AccountIcon name="receipt"/></span>
@@ -34,21 +59,42 @@ function AccountDashboard({ user, busy, error, signOut }) {
 }
 
 export function Account() {
-  const { user, loading, authenticate, logout } = useStore();
-  const [mode, setMode] = useState('login');
+  const { user, loading, authenticate, logout, setUser, clearSession } = useStore();
+  const location = useLocation(), navigate = useNavigate();
+  const requestedMode = new URLSearchParams(location.search).get('mode');
+  const [mode, setMode] = useState(requestedMode === 'register' ? 'register' : 'login');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  const location = useLocation(), navigate = useNavigate();
+  useEffect(() => {
+    setMode(requestedMode === 'register' ? 'register' : 'login');
+    setError('');
+  }, [requestedMode]);
+  const params = new URLSearchParams(location.search);
+  const verifyToken = params.get('verify'), resetToken = params.get('reset');
+  async function tokenAction(event) {
+    event.preventDefault(); setBusy(true); setError('');
+    try {
+      const values = Object.fromEntries(new FormData(event.currentTarget));
+      await send('/auth/' + (verifyToken ? 'verify' : 'reset'), { ...values, token: verifyToken || resetToken });
+      if (verifyToken && user) setUser((await api('/auth/me')).user);
+      if (resetToken) clearSession();
+      navigate('/account', { replace: true, state: { message: verifyToken ? 'Email verified.' : 'Password reset. Sign in to continue.' } });
+    } catch (e) { setError(e.message); } finally { setBusy(false); }
+  }
+  async function forgot(event) {
+    event.preventDefault(); setBusy(true); setError('');
+    try {
+      await send('/auth/forgot-password', Object.fromEntries(new FormData(event.currentTarget)));
+      setMode('login'); setError('If the email is registered, a reset link has been sent.');
+    } catch (e) { setError(e.message); } finally { setBusy(false); }
+  }
   async function submit(event) {
     event.preventDefault(); setError(''); setBusy(true);
     const values = Object.fromEntries(new FormData(event.currentTarget));
     try {
       await authenticate(mode, values);
-      const from = location.state?.from;
-      const destination = typeof from === 'string' && from.startsWith('/') && !from.startsWith('//')
-        ? from : mode === 'login' ? '/' : '/account';
-      navigate(destination, { replace: true });
+      navigate('/', { replace: true });
     } catch (e) { setError(e.message); } finally { setBusy(false); }
   }
   async function signOut() {
@@ -57,19 +103,29 @@ export function Account() {
   }
   function switchMode(next) { setMode(next); setError(''); setShowPassword(false); }
   if (loading) return <section className="account-shell"><div className="account-container" role="status">Loading account…</div></section>;
+  if (verifyToken || resetToken) return <section className="small-container page"><form className="panel account-form" onSubmit={tokenAction}>
+    <h1>{verifyToken ? 'Verify email' : 'Reset password'}</h1>
+    {resetToken && <label>New password<input type="password" name="password" minLength="8" autoComplete="new-password" required/></label>}
+    {error && <p role="alert">{error}</p>}<button className="btn" disabled={busy}>Confirm</button>
+  </form></section>;
   if (user) return <AccountDashboard user={user} busy={busy} error={error} signOut={signOut}/>;
   return <section className="account-shell"><div className="account-container account-auth-layout">
     <aside className="account-welcome"><p className="account-kicker">RedStore sportswear</p><h2>Your RedStore account</h2>
       <p>Manage your orders and keep track of your payments.</p>
-      <img src="/images/image1.png" alt=""/>
+      <img src="/images/image1.webp" alt=""/>
     </aside>
     <div className="account-form-card"><div className="account-form-icon"><AccountIcon name="user"/></div>
-      <h1>{mode === 'login' ? 'Welcome back' : 'Create an account'}</h1>
+      <h1>{mode === 'login' ? 'Welcome back' : mode === 'forgot' ? 'Reset password' : 'Create an account'}</h1>
+      {location.state?.message && <p role="status">{location.state.message}</p>}
       <p>{mode === 'login' ? 'Sign in to your RedStore account.' : 'Register to save your cart and purchase history.'}</p>
       <div className="account-mode-switch" aria-label="Account form">
         {['login','register'].map(m => <button type="button" key={m} aria-pressed={mode === m} className={mode === m ? 'selected' : ''} onClick={() => switchMode(m)}>{m === 'login' ? 'Login' : 'Sign up'}</button>)}
       </div>
-      <form className="account-form" onSubmit={submit} key={mode}>
+      {mode === 'forgot' ? <form className="account-form" onSubmit={forgot}>
+        <label>Email address<input type="email" name="email" required/></label>
+        {error && <p role="status">{error}</p>}<button className="btn" disabled={busy}>Send reset link</button>
+        <button type="button" className="secondary" onClick={() => switchMode('login')}>Back to login</button>
+      </form> : <form className="account-form" onSubmit={submit} key={mode}>
         {mode === 'register' && <div className="account-field"><label htmlFor="account-name">Name</label><input id="account-name" name="name" autoComplete="name" minLength="2" required/></div>}
         <div className="account-field"><label htmlFor="account-email">Email address</label><input id="account-email" type="email" name="email" autoComplete="email" placeholder="you@example.com" required/></div>
         <div className="account-field"><label htmlFor="account-password">Password</label><div className="account-password">
@@ -78,7 +134,8 @@ export function Account() {
         </div></div>
         {error && <p className="account-error" role="alert">{error}</p>}
         <button className="btn account-submit" disabled={busy}>{busy ? 'Please wait…' : mode === 'login' ? 'Login' : 'Create account'}</button>
-      </form>
+        {mode === 'login' && <button type="button" className="text-button" onClick={() => switchMode('forgot')}>Forgot password?</button>}
+      </form>}
     </div>
   </div></section>;
 }

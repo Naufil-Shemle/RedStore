@@ -17,3 +17,39 @@
   .checkout-item img { width: 48px; height: 60px; }
   .checkout-item > strong { grid-column: 2; }
 }
+.payment-method-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(16px, 2.5vw, 28px);
+  align-items: stretch;
+  margin: 22px 0;
+}
+.payment-method-grid.single-method { grid-template-columns: minmax(0, 1fr); }
+.payment-method-grid .payment-method-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  min-width: 0;
+  max-width: none;
+  margin: 0;
+  padding: clamp(20px, 3vw, 30px);
+  gap: 10px;
+}
+.payment-method-grid .payment-method-card h2,
+.payment-method-grid .payment-method-card p { margin: 0; }
+.payment-method-kicker {
+  color: var(--accent);
+  font-size: .75rem;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.payment-method-card label { display: grid; gap: 6px; }
+.payment-method-card input { width: 100%; min-width: 0; }
+.payment-method-card > .btn,
+.payment-method-actions { margin-top: auto; }
+.payment-method-actions { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; }
+.saved-order-summary { border: 1px solid var(--line); border-radius: 10px; padding: 12px; overflow-wrap: anywhere; }
+@media (max-width: 800px) {
+  .payment-method-grid { grid-template-columns: minmax(0, 1fr); }
+}

@@ -5,6 +5,9 @@ export async function api(path, options = {}) {
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
+    if (response.status === 401 && !['/auth/me','/auth/login','/auth/register'].includes(path)) {
+      window.dispatchEvent(new Event('redstore-session-expired'));
+    }
     const error = new Error(data.error || `Request failed (${response.status})`);
     error.status = response.status;
     throw error;

@@ -1,14 +1,16 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { api, send } from './api';
+import { readStorage, writeStorage } from './storage';
 
 const Store = createContext(null);
 const key = 'redstore-guest-cart';
+const signal = 'redstore-cart-change';
 function guestCart() {
   try {
-    const data = JSON.parse(localStorage.getItem(key) || '[]');
+    const data = JSON.parse(readStorage(key) || '[]');
     if (!Array.isArray(data)) return [];
     const seen = new Set();
-    return data.filter(i => Number.isInteger(i.productId) && i.productId > 0 && Number.isInteger(i.quantity) && i.quantity >= 1 && i.quantity <= 20 && !seen.has(i.productId) && seen.add(i.productId));
+    return data.filter(i => Number.isInteger(i?.productId) && i.productId > 0 && i.productId <= 2147483647 && Number.isInteger(i.quantity) && i.quantity >= 1 && i.quantity <= 20 && !seen.has(i.productId) && seen.add(i.productId));
   } catch { return []; }
 }
 export function StoreProvider({ children }) {
@@ -18,20 +20,48 @@ export function StoreProvider({ children }) {
   const [catalogError, setCatalogError] = useState('');
   const [cart, setCart] = useState(guestCart);
   const [busy, setBusy] = useState(false);
-  const lock = useRef(false);
   const [notice, setNotice] = useState('');
+  const lock = useRef(false);
+  const currentUser = useRef(null);
+  function identify(value) { currentUser.current = value; setUser(value); }
+  function clearSession() { identify(null); setCart(guestCart()); }
+  async function loadProducts() {
+    setCatalogError('');
+    try { setProducts((await api('/products')).products); }
+    catch (error) { setCatalogError(error.message || 'Products could not be loaded.'); }
+  }
+  async function mergeCart() {
+    const local = guestCart();
+    const data = local.length ? await send('/cart/merge', { items: local }) : await api('/cart');
+    if (local.length) writeStorage(key, null);
+    setCart(data.items);
+    if (data.skipped?.length) setNotice('Unavailable products were removed from your cart.');
+  }
   useEffect(() => {
-    api('/products').then(d => setProducts(d.products)).catch(e => setCatalogError(e.message));
+    void loadProducts();
     (async () => {
       try {
         const { user: current } = await api('/auth/me');
-        const local = guestCart();
-        const data = local.length ? await send('/cart/merge', { items: local }) : await api('/cart');
-        localStorage.removeItem(key);
-        setUser(current); setCart(data.items);
-      } catch (e) { if (e.status !== 401) setNotice(e.message); }
+        identify(current);
+        try { await mergeCart(); } catch (error) { setNotice(error.message); }
+      } catch (error) { if (error.status !== 401) setNotice(error.message); }
       finally { setLoading(false); }
     })();
+    function expired() { clearSession(); setNotice('Please sign in again.'); }
+    window.addEventListener('redstore-session-expired', expired);
+    return () => window.removeEventListener('redstore-session-expired', expired);
+  }, []);
+  useEffect(() => {
+    async function sync() {
+      if (!currentUser.current) setCart(guestCart());
+      else try { setCart((await api('/cart')).items); } catch { /* The next focus can retry. */ }
+    }
+    function storage(event) {
+      if (event.key === key || event.key === signal) void sync();
+    }
+    window.addEventListener('storage', storage);
+    window.addEventListener('focus', sync);
+    return () => { window.removeEventListener('storage', storage); window.removeEventListener('focus', sync); };
   }, []);
   useEffect(() => {
     if (!notice) return;
@@ -39,40 +69,47 @@ export function StoreProvider({ children }) {
     return () => clearTimeout(timer);
   }, [notice]);
   async function authenticate(mode, values) {
-    const { user: current } = await send(`/auth/${mode}`, values);
-    const local = guestCart();
-    try {
-      const data = local.length ? await send('/cart/merge', { items: local }) : await api('/cart');
-      localStorage.removeItem(key); setCart(data.items); setUser(current);
-    } catch (error) {
-      setUser(current);
-      const data = await api('/cart'); setCart(data.items);
-      setNotice(`Cart could not be merged. ${error.message}`);
-    }
+    const { user: current, emailSent } = await send('/auth/' + mode, values);
+    identify(current);
+    try { await mergeCart(); } catch (error) { setNotice('Cart sync failed. ' + error.message); }
+    if (mode === 'register') setNotice(emailSent
+      ? 'Account created. Check your inbox to verify your email.'
+      : 'Account created. Send a new verification link from Home or Account.');
   }
   async function logout() {
     await send('/auth/logout');
-    setUser(null); setCart([]); localStorage.removeItem(key);
+    writeStorage(key, null); clearSession(); writeStorage(signal, String(Date.now()));
   }
-  async function updateCart(next) {
+  async function mutate(action, guestAction) {
     if (lock.current) return false;
     lock.current = true; setBusy(true);
     try {
-      if (user) setCart((await send('/cart', { items: next }, 'PUT')).items);
-      else { localStorage.setItem(key, JSON.stringify(next)); setCart(next); }
+      if (currentUser.current) {
+        setCart((await action()).items);
+        writeStorage(signal, String(Date.now()) + Math.random());
+      } else {
+        const next = guestAction(guestCart());
+        writeStorage(key, JSON.stringify(next)); setCart(next);
+      }
       return true;
-    } catch (e) { setNotice(e.message); return false; }
+    } catch (error) { setNotice(error.message); return false; }
     finally { lock.current = false; setBusy(false); }
   }
   async function add(productId, quantity) {
     const existing = cart.find(i => i.productId === productId);
     if ((existing?.quantity || 0) + quantity > 20) { setNotice('Maximum 20 units per product.'); return false; }
-    const next = existing ? cart.map(i => i === existing ? { ...i, quantity: i.quantity + quantity } : i) : [...cart, { productId, quantity }];
-    const ok = await updateCart(next);
+    const ok = await mutate(() => send('/cart/items', { productId, quantity }), items => {
+      const found = items.find(i => i.productId === productId);
+      return found ? items.map(i => i === found ? { ...i, quantity: Math.min(20, i.quantity + quantity) } : i) : [...items, { productId, quantity }];
+    });
     if (ok) setNotice('Added to cart.');
     return ok;
   }
-  async function refreshCart() { if (user) setCart((await api('/cart')).items); }
-  return <Store.Provider value={{ user, loading, products, catalogError, cart, busy, notice, setNotice, authenticate, logout, updateCart, add, refreshCart }}>{children}</Store.Provider>;
+  const setQuantity = (id, quantity) => mutate(() => send('/cart/items/' + id, { quantity }, 'PATCH'), items => items.map(i => i.productId === id ? { ...i, quantity } : i));
+  const removeItem = id => mutate(() => api('/cart/items/' + id, { method: 'DELETE' }), items => items.filter(i => i.productId !== id));
+  async function refreshCart() {
+    if (currentUser.current) { setCart((await api('/cart')).items); writeStorage(signal, String(Date.now()) + Math.random()); }
+  }
+  return <Store.Provider value={{ user, loading, products, catalogError, loadProducts, cart, busy, notice, setNotice, authenticate, logout, setQuantity, removeItem, add, refreshCart, setUser: identify, clearSession }}>{children}</Store.Provider>;
 }
 export const useStore = () => useContext(Store);
