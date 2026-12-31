@@ -28,7 +28,6 @@ const sign = (body, secret) => createHmac('sha256', secret).update(body).digest(
 async function register(agent, email) {
   const response = await post(agent, '/auth/register', { name: 'Test User', email, password: 'test-password-123' });
   assert.equal(response.status, 201);
-  await db.query('UPDATE users SET email_verified_at=now() WHERE email=$1', [email]);
 }
 function capture(order, id, extra = {}) {
   const payment = { id, order_id: order.razorpayOrderId, amount: order.totalPaise, currency: 'INR', method: 'card', status: 'captured', ...extra };
@@ -103,4 +102,49 @@ test('late capture after cancellation and duplicate captures never fulfill twice
   assert.equal(checked.body.status, 'paid');
   assert.equal((await db.query("SELECT outcome FROM razorpay_payment_events WHERE payment_id='pay_Duplicate'")).rows[0].outcome, 'review');
   assert.equal((await db.query('SELECT count(*)::int AS n FROM payments WHERE order_id=$1', [first])).rows[0].n, 1);
+});
+test('slow gateway does not hold user or product locks; outage permits local cancellation', async () => {
+  const create = gateway.orders.create;
+  let release, entered;
+  const started = new Promise(resolve => { entered = resolve; });
+  gateway.orders.create = async input => {
+    entered();
+    await new Promise(resolve => { release = resolve; });
+    return create(input);
+  };
+  const requestPromise = post(alice, '/razorpay/orders', input).then(response => response);
+  await started;
+  const tx = await db.connect();
+  try {
+    await tx.query('BEGIN');
+    await tx.query("SELECT id FROM users WHERE email='alice@example.com' FOR UPDATE NOWAIT");
+    await tx.query('SELECT id FROM products WHERE id=1 FOR UPDATE NOWAIT');
+  } finally {
+    await tx.query('ROLLBACK'); tx.release(); release(); gateway.orders.create = create;
+  }
+  const created = await requestPromise;
+  assert.equal(created.status, 201);
+  const fetch = gateway.orders.fetchPayments;
+  gateway.orders.fetchPayments = async () => { throw new Error('Offline'); };
+  try {
+    const cancelled = await post(alice, '/razorpay/orders/' + created.body.orderId + '/cancel');
+    assert.equal(cancelled.body.status, 'cancelled');
+    assert.equal(cancelled.body.gatewayUnconfirmed, true);
+  } finally { gateway.orders.fetchPayments = fetch; }
+});
+test('processed test refunds synchronize once and preserve transaction lookup', async () => {
+  const first = (await db.query("SELECT order_id FROM razorpay_payment_events WHERE payment_id='pay_First'")).rows[0].order_id;
+  const payment = payments.get('pay_First');
+  payment.status = 'refunded'; payment.amount_refunded = payment.amount;
+  gateway.payments.fetchMultipleRefund = async () => ({ items: [
+    { id: 'rfnd_Test', payment_id: 'pay_First', amount: payment.amount, status: 'processed' }
+  ] });
+  const before = (await db.query('SELECT stock_quantity FROM products WHERE id=1')).rows[0].stock_quantity;
+  const txId = (await db.query('SELECT transaction_id FROM payments WHERE order_id=$1', [first])).rows[0].transaction_id;
+  for (let n = 0; n < 2; n++) {
+    const checked = await post(alice, '/razorpay/orders/' + first + '/check');
+    assert.equal(checked.body.status, 'refunded');
+  }
+  assert.equal((await db.query('SELECT stock_quantity FROM products WHERE id=1')).rows[0].stock_quantity, before + 1);
+  assert.equal((await alice.get('/api/transactions/' + txId)).body.order.status, 'refunded');
 });

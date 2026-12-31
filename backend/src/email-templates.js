@@ -30,15 +30,15 @@ function shell(preview, eyebrow, title, content) {
   </td></tr></table></body></html>`;
 }
 export function accountEmail(purpose, url) {
-  const verify = purpose === 'verify';
-  const title = verify ? 'Verify your email address' : 'Reset your password';
-  const action = verify ? 'Verify email address' : 'Reset password';
-  const description = verify ? 'Confirm this email address to finish setting up your RedStore account.' : 'Use the link below to choose a new password for your RedStore account.';
+  if (purpose !== 'reset') throw new Error('Unsupported account email');
+  const title = 'Reset your password';
+  const action = 'Reset password';
+  const description = 'Use the link below to choose a new password for your RedStore account.';
   const content = `<p style="margin:0 0 12px">${description}</p>${button(action, url)}
     <p style="margin:0 0 12px">This link expires in 30 minutes. If you did not request this, you can ignore this email.</p>
     <p style="margin:18px 0 4px;color:#626672;font-size:13px">If the button does not open, copy this link into your browser</p>
     <p style="margin:0;word-break:break-all;font-size:13px"><a href="${escapeHtml(url)}" style="color:#b52e20">${escapeHtml(url)}</a></p>`;
-  return { subject: verify ? 'Verify your RedStore email' : 'Reset your RedStore password',
+  return { subject: 'Reset your RedStore password',
     text: 'Open this link within 30 minutes: ' + url, html: shell(title, 'Account security', title, content) };
 }
 export function paymentCodeEmail(otp) {

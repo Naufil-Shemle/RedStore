@@ -30,7 +30,7 @@ async function gatewayCall(fn) {
   } finally { clearTimeout(timer); }
 }
 async function findOrder(db, id, userId) {
-  const result = await db.query(`SELECT o.*,r.razorpay_order_id,r.razorpay_payment_id FROM orders o
+  const result = await db.query(`SELECT o.*,r.razorpay_order_id,r.razorpay_payment_id,r.gateway_key_id FROM orders o
     JOIN razorpay_orders r ON r.order_id=o.id WHERE o.id=$1${userId ? ' AND o.user_id=$2' : ''}`,
   userId ? [id,userId] : [id]);
   if (!result.rowCount) throw new HttpError(404, 'Payment order not found');
@@ -45,7 +45,7 @@ async function details(db, order, config) {
 async function recordCapture(db, client, config, order, paymentId) {
   const payment = await gatewayCall(() => client.payments.fetch(paymentId));
   if (payment.id !== paymentId || payment.order_id !== order.razorpay_order_id) throw new HttpError(409, 'Payment does not belong to this order');
-  if (payment.status !== 'captured') return { status: 'pending', orderId: order.id };
+  if (!['captured','refunded'].includes(payment.status)) return { status: 'pending', orderId: order.id };
   return transaction(db, async tx => {
     await tx.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [order.user_id]);
     const locked = (await tx.query(`SELECT o.*,r.razorpay_payment_id FROM orders o JOIN razorpay_orders r ON r.order_id=o.id
@@ -84,18 +84,49 @@ async function recordCapture(db, client, config, order, paymentId) {
     return { status: 'paid', orderId: order.id, transactionId, totalPaise: locked.total_paise };
   });
 }
+async function syncRefunds(db, client, order, paymentId) {
+  const payment = await gatewayCall(() => client.payments.fetch(paymentId));
+  if (payment.order_id !== order.razorpay_order_id || payment.id !== paymentId) throw new HttpError(409, 'Refund does not belong to this order');
+  if (!payment.amount_refunded && payment.status !== 'refunded') return;
+  const refunds = [];
+  for (let skip = 0; ; skip += 100) {
+    const page = await gatewayCall(() => client.payments.fetchMultipleRefund(paymentId, { count: 100, skip }));
+    refunds.push(...(page.items || []).filter(r => r.status === 'processed' && r.payment_id === paymentId && Number.isSafeInteger(r.amount) && r.amount > 0));
+    if ((page.items || []).length < 100) break;
+  }
+  if (!refunds.length) return;
+  await transaction(db, async tx => {
+    await tx.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [order.user_id]);
+    const locked = (await tx.query('SELECT * FROM orders WHERE id=$1 FOR UPDATE', [order.id])).rows[0];
+    const event = (await tx.query("SELECT outcome FROM razorpay_payment_events WHERE payment_id=$1 AND order_id=$2", [paymentId,order.id])).rows[0];
+    if (!event || event.outcome !== 'confirmed') return;
+    for (const refund of refunds) await tx.query('INSERT INTO razorpay_refunds(refund_id,payment_id,amount_paise) VALUES($1,$2,$3) ON CONFLICT DO NOTHING', [refund.id,paymentId,refund.amount]);
+    const total = Number((await tx.query('SELECT coalesce(sum(amount_paise),0)::text AS total FROM razorpay_refunds WHERE payment_id=$1', [paymentId])).rows[0].total);
+    if (total >= locked.total_paise && locked.status !== 'refunded') {
+      if (locked.stock_deducted) {
+        await tx.query('SELECT p.id FROM products p JOIN order_items i ON i.product_id=p.id WHERE i.order_id=$1 ORDER BY p.id FOR UPDATE OF p', [order.id]);
+        await tx.query('UPDATE products p SET stock_quantity=p.stock_quantity+i.quantity FROM order_items i WHERE i.order_id=$1 AND p.id=i.product_id', [order.id]);
+      }
+      await tx.query("UPDATE orders SET status='refunded',stock_deducted=false WHERE id=$1", [order.id]);
+    } else if (total > 0 && locked.status === 'paid') {
+      await tx.query("UPDATE orders SET status='review' WHERE id=$1", [order.id]);
+    }
+  });
+}
 async function checkOrder(db, client, config, order) {
+  if (!client || (order.gateway_key_id && order.gateway_key_id !== config.razorpayKeyId))
+    throw new HttpError(503, 'The original Razorpay test account is unavailable.');
+  if (!order.razorpay_order_id) return details(db, order, config);
   const payments = await gatewayCall(() => client.orders.fetchPayments(order.razorpay_order_id));
-  let result;
   for (const p of payments.items || []) {
-    if (p.status === 'captured') {
-      const captured = await recordCapture(db, client, config, order, p.id);
-      if (result?.status !== 'paid') result = captured;
+    if (['captured','refunded'].includes(p.status)) {
+      await recordCapture(db, client, config, order, p.id);
+      await syncRefunds(db, client, order, p.id);
     }
   }
   const current = await findOrder(db, order.id);
   await db.query('UPDATE razorpay_orders SET last_checked_at=now() WHERE order_id=$1', [order.id]);
-  return result || details(db, current, config);
+  return details(db, current, config);
 }
 export function razorpayRoutes(db, config, client = createRazorpayClient(config)) {
   const router = Router();
@@ -110,13 +141,29 @@ export function razorpayRoutes(db, config, client = createRazorpayClient(config)
     const order = await findOrder(db, parse(z.string().uuid(), req.params.id), req.userId);
     res.json(await details(db, order, config));
   });
+  router.post('/orders/:id/cancel', async (req, res) => {
+    const order = await findOrder(db, parse(z.string().uuid(), req.params.id), req.userId);
+    let checked;
+    try { checked = await checkOrder(db, client, config, order); }
+    catch (error) {
+      if (error.status !== 502 && error.status !== 503) throw error;
+      // A later capture is recorded for review by reconciliation or the webhook.
+      console.warn('Cancelling locally while test gateway is unavailable', order.id);
+    }
+    if (checked && checked.status !== 'pending') return res.json(checked);
+    await transaction(db, async tx => {
+      await tx.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [req.userId]);
+      await tx.query("UPDATE orders SET status='cancelled' WHERE id=$1 AND status='pending'", [order.id]);
+    });
+    res.json({ status: (await findOrder(db, order.id, req.userId)).status, orderId: order.id,
+      gatewayUnconfirmed: !checked });
+  });
   router.use((_req, _res, next) => client ? next() : next(new HttpError(503, 'Razorpay Test Mode is not configured')));
   router.post('/orders', async (req, res) => {
     const input = parse(z.object({ items: itemsSchema.refine(i => i.length > 0, 'Cart is empty'),
       expectedTotalPaise: z.number().int().positive(), deliveryAddress: z.string().trim().min(10).max(500) }), req.body);
     const result = await transaction(db, async tx => {
-      const user = (await tx.query('SELECT email_verified_at FROM users WHERE id=$1 FOR UPDATE', [req.userId])).rows[0];
-      if (!user?.email_verified_at) throw new HttpError(403, 'Verify your email before paying');
+      await tx.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [req.userId]);
       await tx.query("UPDATE orders SET status='cancelled' WHERE user_id=$1 AND status='pending' AND created_at<=now()-interval '15 minutes' AND id IN (SELECT order_id FROM payment_intents)", [req.userId]);
       if ((await tx.query("SELECT 1 FROM orders WHERE user_id=$1 AND status='pending' LIMIT 1", [req.userId])).rowCount)
         throw new HttpError(409, 'A checkout is already pending. Resume or cancel it first.');
@@ -133,16 +180,26 @@ export function razorpayRoutes(db, config, client = createRazorpayClient(config)
         const p = byId.get(i.productId);
         await tx.query('INSERT INTO order_items(order_id,product_id,name,image,unit_paise,quantity) VALUES($1,$2,$3,$4,$5,$6)', [id,p.id,p.name,p.image,p.price_paise,i.quantity]);
       }
-      const remote = await gatewayCall(() => client.orders.create({ amount: total, currency: 'INR', receipt: id }));
-      await tx.query('INSERT INTO razorpay_orders(order_id,razorpay_order_id) VALUES($1,$2)', [id,remote.id]);
-      return details(tx, { id, total_paise: total, status: 'pending', razorpay_order_id: remote.id }, config);
+      await tx.query('INSERT INTO razorpay_orders(order_id,gateway_key_id) VALUES($1,$2)', [id,config.razorpayKeyId]);
+      return { id, total };
     });
-    res.status(201).json(result);
+    // Never hold database locks or a pool connection during a gateway request.
+    let remote;
+    try { remote = await gatewayCall(() => client.orders.create({ amount: result.total, currency: 'INR', receipt: result.id })); }
+    catch (error) {
+      await db.query("UPDATE orders SET status='cancelled' WHERE id=$1 AND status='pending'", [result.id]);
+      throw error;
+    }
+    await db.query('UPDATE razorpay_orders SET razorpay_order_id=$2 WHERE order_id=$1', [result.id,remote.id]);
+    const saved = await findOrder(db, result.id, req.userId);
+    if (saved.status !== 'pending') throw new HttpError(409, 'This checkout was cancelled. Please start again.');
+    res.status(201).json(await details(db, saved, config));
   });
   router.post('/orders/:id/resume', async (req, res) => {
     const id = parse(z.string().uuid(), req.params.id);
     const items = parse(itemsSchema, req.body?.items);
     const order = await findOrder(db, id, req.userId);
+    if (!order.razorpay_order_id) throw new HttpError(409, 'Checkout is still being prepared. Check its status or cancel it.');
     const checked = await checkOrder(db, client, config, order);
     if (checked.status !== 'pending') return res.json(checked);
     const saved = (await db.query('SELECT product_id,quantity FROM order_items WHERE order_id=$1', [id])).rows;
@@ -163,16 +220,6 @@ export function razorpayRoutes(db, config, client = createRazorpayClient(config)
     const order = await findOrder(db, parse(z.string().uuid(), req.params.id), req.userId);
     res.json(await checkOrder(db, client, config, order));
   });
-  router.post('/orders/:id/cancel', async (req, res) => {
-    const order = await findOrder(db, parse(z.string().uuid(), req.params.id), req.userId);
-    const checked = await checkOrder(db, client, config, order);
-    if (checked.status !== 'pending') return res.json(checked);
-    await transaction(db, async tx => {
-      await tx.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [req.userId]);
-      await tx.query("UPDATE orders SET status='cancelled' WHERE id=$1 AND status='pending'", [order.id]);
-    });
-    res.json({ status: (await findOrder(db, order.id, req.userId)).status, orderId: order.id });
-  });
   return router;
 }
 export function razorpayWebhook(db, config, client = createRazorpayClient(config)) {
@@ -186,26 +233,58 @@ export function razorpayWebhook(db, config, client = createRazorpayClient(config
       const p = event.payload?.payment?.entity;
       if (!p?.id || !p.order_id) throw new HttpError(400, 'Invalid payment event');
       const row = (await db.query('SELECT order_id FROM razorpay_orders WHERE razorpay_order_id=$1', [p.order_id])).rows[0];
-      if (!row) {
-        console.warn('Ignoring Razorpay webhook for an order outside RedStore');
-        return res.json({ ok: true });
+      const order = row ? await findOrder(db, row.order_id) : await recoverRemoteOrder(db, client, config, p.order_id);
+      if (!order) return res.json({ ok: true });
+      if (order.gateway_key_id && order.gateway_key_id !== config.razorpayKeyId) throw new HttpError(409, 'Wrong test account');
+      await recordCapture(db, client, config, order, p.id);
+    }
+    if (['refund.processed','refund.created','refund.failed'].includes(event.event)) {
+      const paymentId = event.payload?.refund?.entity?.payment_id;
+      if (!paymentId) throw new HttpError(400, 'Invalid refund event');
+      const row = (await db.query('SELECT order_id FROM razorpay_payment_events WHERE payment_id=$1', [paymentId])).rows[0];
+      if (row) {
+        const order = await findOrder(db, row.order_id);
+        if (order.gateway_key_id && order.gateway_key_id !== config.razorpayKeyId) throw new HttpError(409, 'Wrong test account');
+        await syncRefunds(db, client, order, paymentId);
       }
-      await recordCapture(db, client, config, await findOrder(db, row.order_id), p.id);
     }
     res.json({ ok: true });
   };
+}
+async function recoverRemoteOrder(db, client, config, remoteId) {
+  const remote = await gatewayCall(() => client.orders.fetch(remoteId));
+  if (!z.string().uuid().safeParse(remote.receipt).success) return null;
+  const row = (await db.query(`SELECT o.id FROM orders o JOIN razorpay_orders r ON r.order_id=o.id
+    WHERE o.id=$1 AND r.razorpay_order_id IS NULL AND r.gateway_key_id=$2
+      AND o.total_paise=$3 AND $4='INR'`, [remote.receipt,config.razorpayKeyId,remote.amount,remote.currency])).rows[0];
+  if (!row) return null;
+  await db.query('UPDATE razorpay_orders SET razorpay_order_id=$2 WHERE order_id=$1 AND razorpay_order_id IS NULL', [row.id,remoteId]);
+  return findOrder(db, row.id);
 }
 export async function reconcileRazorpay(db, config, client) {
   if (!client) return;
   const rows = (await db.query(`SELECT o.id,o.status,o.created_at<now()-interval '24 hours' AS old
     FROM orders o JOIN razorpay_orders r ON r.order_id=o.id
-    WHERE (o.status='pending' OR (o.status IN ('cancelled','paid','review') AND r.created_at>now()-interval '24 hours'))
+    WHERE (r.gateway_key_id IS NULL OR r.gateway_key_id=$1)
+      AND (o.status='pending' OR (o.status IN ('cancelled','paid','review') AND r.created_at>now()-interval '24 hours'))
       AND (r.last_checked_at IS NULL OR r.last_checked_at<now() -
         CASE WHEN o.status='paid' THEN interval '1 hour' ELSE interval '5 minutes' END)
-    ORDER BY r.last_checked_at NULLS FIRST LIMIT 10`)).rows;
+    ORDER BY r.last_checked_at NULLS FIRST LIMIT 10`, [config.razorpayKeyId])).rows;
   for (const row of rows) {
     try {
-      const order = await findOrder(db, row.id);
+      let order = await findOrder(db, row.id);
+      if (order.gateway_key_id && order.gateway_key_id !== config.razorpayKeyId) continue;
+      if (!order.razorpay_order_id) {
+        const remote = await gatewayCall(() => client.orders.all({ receipt: order.id, count: 100 }));
+        const match = (remote.items || []).find(r => r.receipt === order.id && r.amount === order.total_paise && r.currency === 'INR');
+        if (match) order = await recoverRemoteOrder(db, client, config, match.id);
+        else {
+          if (row.old) await db.query("UPDATE orders SET status='cancelled' WHERE id=$1 AND status='pending'", [row.id]);
+          await db.query('UPDATE razorpay_orders SET last_checked_at=now() WHERE order_id=$1', [row.id]);
+          continue;
+        }
+        if (!order) continue;
+      }
       const result = await checkOrder(db, client, config, order);
       if (row.old && result.status === 'pending') await db.query("UPDATE orders SET status='cancelled' WHERE id=$1 AND status='pending'", [row.id]);
     } catch (error) {

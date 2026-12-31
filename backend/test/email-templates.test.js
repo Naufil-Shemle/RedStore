@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { accountEmail, paymentCodeEmail, receiptEmail } from '../src/email-templates.js';
 
 test('account emails contain accessible links and plain text fallbacks', () => {
-  const url = 'http://127.0.0.1:5173/account?verify=abc&source=email';
-  const email = accountEmail('verify', url);
+  const url = 'http://127.0.0.1:5173/account?reset=abc&source=email';
+  const email = accountEmail('reset', url);
   assert.ok(email.text.includes(url));
-  assert.match(email.html, /Verify email address/);
-  assert.match(email.html, /verify=abc&amp;source=email/);
+  assert.match(email.html, /Reset password/);
+  assert.match(email.html, /reset=abc&amp;source=email/);
   assert.match(accountEmail('reset', url).html, /Reset password/);
 });
 test('payment code and receipt remain readable and escape dynamic content', () => {

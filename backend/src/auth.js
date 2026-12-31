@@ -6,6 +6,7 @@ import { randomUUID, randomBytes, createHash } from 'node:crypto';
 import { HttpError, parse } from './http.js';
 import { transaction } from './db.js';
 import { accountEmail } from './email-templates.js';
+import { rateLimit } from 'express-rate-limit';
 
 const email = z.string().trim().email().max(254).transform(s => s.toLowerCase());
 const password = z.string().min(8, 'Use at least 8 characters').max(100).refine(s => Buffer.byteLength(s, 'utf8') <= 72, 'Password must be at most 72 bytes');
@@ -38,7 +39,8 @@ async function issueToken(db, config, mailer, user, purpose) {
     await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [user.id]);
     const count = await client.query("SELECT count(*)::int AS n FROM account_tokens WHERE user_id=$1 AND purpose=$2 AND created_at>now()-interval '1 hour'", [user.id,purpose]);
     if (count.rows[0].n >= 5) throw new HttpError(429, 'Too many email requests. Try again later.');
-    await client.query('UPDATE account_tokens SET used_at=now() WHERE user_id=$1 AND purpose=$2 AND used_at IS NULL', [user.id,purpose]);
+    const recent = await client.query("SELECT 1 FROM account_tokens WHERE user_id=$1 AND purpose=$2 AND created_at>now()-interval '60 seconds'", [user.id,purpose]);
+    if (recent.rowCount) throw new HttpError(429, 'Please wait before requesting another link.');
     await client.query("INSERT INTO account_tokens(id,user_id,purpose,token_hash,expires_at) VALUES($1,$2,$3,$4,now()+interval '30 minutes')", [randomUUID(),user.id,purpose,hashToken(token)]);
   });
   const url = config.origin + '/account?' + purpose + '=' + token;
@@ -47,6 +49,10 @@ async function issueToken(db, config, mailer, user, purpose) {
 }
 export function authRoutes(db, config, mailer) {
   const router = Router();
+  const passwordAttempts = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10,
+    standardHeaders: 'draft-7', legacyHeaders: false, keyGenerator: req => req.userId,
+    skip: () => config.environment === 'test' && !config.testRateLimits,
+    message: { error: 'Too many password change attempts. Try again later.' } });
   router.post('/register', async (req, res) => {
     const input = parse(registration, req.body);
     const hash = await bcrypt.hash(input.password, 12);
@@ -57,56 +63,58 @@ export function authRoutes(db, config, mailer) {
       if (error.code === '23505') throw new HttpError(409, 'Email is already registered');
       throw error;
     }
-    let emailSent = true;
-    try { await issueToken(db, config, mailer, user, 'verify'); } catch (error) { emailSent = false; console.error('Verification email not sent', error.message); }
-    res.cookie('redstore_session', tokenFor(user, config), options(config)).status(201).json({ user: { id: user.id, name: user.name, email: user.email, email_verified_at: null }, emailSent });
+    res.cookie('redstore_session', tokenFor(user, config), options(config)).status(201).json({ user: { id: user.id, name: user.name, email: user.email } });
   });
   router.post('/login', async (req, res) => {
     const input = parse(login, req.body);
     const user = (await db.query('SELECT * FROM users WHERE email=$1', [input.email])).rows[0];
     if (!(await bcrypt.compare(input.password, user?.password_hash || dummyHash)) || !user) throw new HttpError(401, 'Invalid email or password');
-    res.cookie('redstore_session', tokenFor(user, config), options(config)).json({ user: { id: user.id, name: user.name, email: user.email, email_verified_at: user.email_verified_at } });
+    res.cookie('redstore_session', tokenFor(user, config), options(config)).json({ user: { id: user.id, name: user.name, email: user.email } });
   });
   router.get('/me', requireUser(config, db), async (req, res) => {
-    res.json({ user: (await db.query('SELECT id,name,email,email_verified_at FROM users WHERE id=$1', [req.userId])).rows[0] });
+    res.json({ user: (await db.query('SELECT id,name,email FROM users WHERE id=$1', [req.userId])).rows[0] });
   });
   router.post('/logout', requireUser(config, db), async (req, res) => {
     await db.query('UPDATE users SET session_version=session_version+1 WHERE id=$1', [req.userId]);
     res.clearCookie('redstore_session', { ...options(config), maxAge: undefined }).json({ ok: true });
   });
-  router.post('/send-verification', requireUser(config, db), async (req, res) => {
-    const user = (await db.query('SELECT id,email,email_verified_at FROM users WHERE id=$1', [req.userId])).rows[0];
-    if (user.email_verified_at) throw new HttpError(409, 'Email is already verified');
-    await issueToken(db, config, mailer, user, 'verify');
-    res.json({ ok: true });
-  });
   router.post('/forgot-password', async (req, res) => {
     const input = parse(z.object({ email }), req.body);
-    const user = (await db.query('SELECT id,email FROM users WHERE email=$1', [input.email])).rows[0];
-    if (user) try { await issueToken(db, config, mailer, user, 'reset'); } catch (error) { console.error('Reset email not sent', error.message); }
+    res.json({ ok: true });
+    // Keep account lookup and SMTP latency out of the public response.
+    void (async () => {
+      const user = (await db.query('SELECT id,email FROM users WHERE email=$1', [input.email])).rows[0];
+      if (user) await issueToken(db, config, mailer, user, 'reset');
+    })().catch(error => console.error('Reset email not sent', error.message));
+  });
+  router.post('/reset', async (req, res) => {
+    const input = parse(z.object({ token: z.string().regex(/^[a-f0-9]{64}$/), password }), req.body);
+    const tokenHash = hashToken(input.token);
+    if (!(await db.query("SELECT 1 FROM account_tokens WHERE token_hash=$1 AND purpose='reset' AND used_at IS NULL AND expires_at>now()", [tokenHash])).rowCount)
+      throw new HttpError(400, 'This link is invalid or expired');
+    const hash = await bcrypt.hash(input.password, 12);
+    await transaction(db, async client => {
+      const owner = (await client.query("SELECT user_id FROM account_tokens WHERE token_hash=$1 AND purpose='reset'", [tokenHash])).rows[0];
+      if (!owner) throw new HttpError(400, 'This link is invalid or expired');
+      await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [owner.user_id]);
+      const row = (await client.query("SELECT id FROM account_tokens WHERE token_hash=$1 AND purpose='reset' AND used_at IS NULL AND expires_at>now() FOR UPDATE", [tokenHash])).rows[0];
+      if (!row) throw new HttpError(400, 'This link is invalid or expired');
+      await client.query('UPDATE users SET password_hash=$2,session_version=session_version+1 WHERE id=$1', [owner.user_id,hash]);
+      await client.query("UPDATE account_tokens SET used_at=now() WHERE user_id=$1 AND purpose='reset' AND used_at IS NULL", [owner.user_id]);
+    });
     res.json({ ok: true });
   });
-  for (const purpose of ['verify','reset']) {
-    router.post('/' + purpose, async (req, res) => {
-      const input = parse(z.object({ token: z.string().regex(/^[a-f0-9]{64}$/), ...(purpose === 'reset' ? { password } : {}) }), req.body);
-      const hash = purpose === 'reset' ? await bcrypt.hash(input.password, 12) : null;
-      await transaction(db, async client => {
-        const row = (await client.query('SELECT * FROM account_tokens WHERE token_hash=$1 AND purpose=$2 AND used_at IS NULL AND expires_at>now() FOR UPDATE', [hashToken(input.token),purpose])).rows[0];
-        if (!row) throw new HttpError(400, 'This link is invalid or expired');
-        await client.query('UPDATE account_tokens SET used_at=now() WHERE id=$1', [row.id]);
-        if (purpose === 'verify') await client.query('UPDATE users SET email_verified_at=now() WHERE id=$1', [row.user_id]);
-        else await client.query('UPDATE users SET password_hash=$2,session_version=session_version+1 WHERE id=$1', [row.user_id,hash]);
-      });
-      res.json({ ok: true });
-    });
-  }
-  router.post('/change-password', requireUser(config, db), async (req, res) => {
+  router.post('/change-password', requireUser(config, db), passwordAttempts, async (req, res) => {
     const input = parse(z.object({ currentPassword: password, password }), req.body);
+    const previous = (await db.query('SELECT password_hash FROM users WHERE id=$1', [req.userId])).rows[0];
+    if (!previous || !await bcrypt.compare(input.currentPassword, previous.password_hash))
+      throw new HttpError(400, 'Current password is incorrect');
     const hash = await bcrypt.hash(input.password, 12);
     await transaction(db, async client => {
       const user = (await client.query('SELECT password_hash FROM users WHERE id=$1 FOR UPDATE', [req.userId])).rows[0];
-      if (!await bcrypt.compare(input.currentPassword, user.password_hash)) throw new HttpError(400, 'Current password is incorrect');
+      if (!user || user.password_hash !== previous.password_hash) throw new HttpError(409, 'Password changed. Please sign in again.');
       await client.query('UPDATE users SET password_hash=$2,session_version=session_version+1 WHERE id=$1', [req.userId,hash]);
+      await client.query("UPDATE account_tokens SET used_at=now() WHERE user_id=$1 AND purpose='reset' AND used_at IS NULL", [req.userId]);
     });
     res.clearCookie('redstore_session', { ...options(config), maxAge: undefined }).json({ ok: true });
   });

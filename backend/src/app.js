@@ -2,6 +2,7 @@ import express from 'express';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import { rateLimit } from 'express-rate-limit';
+import { networkKey } from './ip-key.js';
 import { fileURLToPath } from 'node:url';
 import { authRoutes } from './auth.js';
 import { shopRoutes } from './shop.js';
@@ -36,19 +37,21 @@ export function createApp(db, config, mailer, options = {}) {
     next();
   });
   const limiter = (limit, windowMs) => rateLimit({ limit, windowMs, standardHeaders: 'draft-7', legacyHeaders: false,
-    skip: () => config.environment === 'test', message: { error: 'Too many requests. Try again later.' } });
+    keyGenerator: req => networkKey(req.ip), skip: () => config.environment === 'test' && !config.testRateLimits,
+    message: { error: 'Too many requests. Try again later.' } });
   app.get('/api/health', async (_req, res) => {
     try { await db.query('SELECT 1'); res.json({ status: 'ok' }); }
     catch (error) { console.error('Health check failed', error.message); res.status(503).json({ status: 'unavailable' }); }
   });
-  app.use('/api/auth/login', limiter(10, 15 * 60 * 1000));
-  app.use('/api/auth/register', limiter(10, 15 * 60 * 1000));
-  const accountLimiter = rateLimit({ limit: 10, windowMs: 15 * 60 * 1000, standardHeaders: 'draft-7', legacyHeaders: false,
-    skip: () => config.environment === 'test',
-    keyGenerator: req => createHash('sha256').update(typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : 'invalid').digest('hex'),
-    message: { error: 'Too many attempts for this email. Try again later.' } });
-  app.use(['/api/auth/login','/api/auth/register','/api/auth/forgot-password'], accountLimiter);
+  const failedLogin = rateLimit({ limit: 10, windowMs: 15 * 60 * 1000, skipSuccessfulRequests: true,
+    standardHeaders: 'draft-7', legacyHeaders: false, skip: () => config.environment === 'test' && !config.testRateLimits,
+    keyGenerator: req => createHash('sha256').update(networkKey(req.ip) + ':' + (typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '')).digest('hex'),
+    message: { error: 'Too many failed sign-in attempts. Try again later.' } });
+  app.use('/api/auth/login', limiter(100, 15 * 60 * 1000), failedLogin);
+  app.use('/api/auth/register', limiter(20, 15 * 60 * 1000));
   app.use('/api/auth/forgot-password', limiter(10, 15 * 60 * 1000));
+  app.use('/api/auth/reset', limiter(20, 15 * 60 * 1000));
+  app.use('/api/auth/change-password', limiter(15, 15 * 60 * 1000));
   app.use('/api/auth', authRoutes(db, config, mailer));
   app.use('/api', shopRoutes(db, config));
   app.use('/api/payments', limiter(120, 15 * 60 * 1000), paymentRoutes(db, config, mailer));

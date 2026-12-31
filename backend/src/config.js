@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 dotenv.config({ path: fileURLToPath(new URL('../.env', import.meta.url)) });
 const env = process.env;
 export const config = {
-  environment: env.NODE_ENV || 'development',
+  environment: env.NODE_ENV || 'production',
   port: Number(env.PORT || 3000),
   origin: new URL(env.APP_ORIGIN || 'http://127.0.0.1:5173').origin,
   trustProxyHops: Number(env.TRUST_PROXY_HOPS || 0),
@@ -24,6 +24,7 @@ export const config = {
   mailFrom: env.MAIL_FROM || 'RedStore <noreply@example.com>'
 };
 export function validateConfig() {
+  if (!['development', 'test', 'production'].includes(config.environment)) throw new Error('NODE_ENV must be development, test or production');
   if (config.razorpayKeyId && !/^rzp_test_[A-Za-z0-9]+$/.test(config.razorpayKeyId)) {
     throw new Error('Only Razorpay Test Mode keys are supported');
   }

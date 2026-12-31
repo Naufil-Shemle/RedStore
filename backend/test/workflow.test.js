@@ -18,9 +18,17 @@ const post = (agent, path, data = {}) => agent.post('/api' + path).set('Origin',
 const card = { cardId: 'DEMO-1001', validUntil: '2099-12-31', items: [{ productId: 1, quantity: 1 }], expectedTotalPaise: 69900, deliveryAddress: '12 Test Street, Pune' };
 const code = () => messages.at(-1).text.match(/\b\d{6}\b/)[0];
 async function register(agent, name) {
+  const count = messages.length;
   assert.equal((await post(agent, '/auth/register', { name, email: name.toLowerCase() + '@example.com', password: 'test-password-123' })).status, 201);
-  const token = messages.at(-1).text.match(/verify=([a-f0-9]{64})/)[1];
-  assert.equal((await post(agent, '/auth/verify', { token })).status, 200);
+  assert.equal(messages.length, count);
+}
+async function waitForMessage(to) {
+  for (let n = 0; n < 100; n++) {
+    const message = messages.findLast(m => m.to === to && m.subject.includes('password'));
+    if (message) return message;
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  throw new Error('Reset email was not delivered');
 }
 async function clearCooldown() {
   await db.query("UPDATE payment_code_sends SET created_at=now()-interval '61 seconds'");
@@ -54,14 +62,16 @@ test('catalog, origins, unknown routes, cart merge and item updates', async () =
   assert.equal((await bob.get('/api/cart')).body.items.length, 0);
   assert.equal((await request(app).get('/api/products/2147483648')).status, 400);
 });
-test('reject invalid cards, changed totals and unverified accounts', async () => {
+test('reject invalid cards and changed totals; registration needs no verification', async () => {
   for (const [cardId, validUntil] of [['DEMO-9999','2099-12-31'],['DEMO-1003','2020-12-31'],['DEMO-1004','2099-12-31'],['DEMO-1005','2099-12-31'],['DEMO-1001','2098-12-31']]) {
     assert.equal((await post(alice, '/payments/intent', { ...card, cardId, validUntil })).status, 400);
   }
   assert.equal((await post(alice, '/payments/intent', { ...card, expectedTotalPaise: 1 })).status, 409);
   const guest = request.agent(app);
   await post(guest, '/auth/register', { name: 'Unverified', email: 'unverified@example.com', password: 'test-password-123' });
-  assert.equal((await post(guest, '/payments/intent', card)).status, 403);
+  assert.equal((await post(guest, '/auth/verify', { token: 'a'.repeat(64) })).status, 404);
+  assert.equal((await post(guest, '/payments/intent', card)).status, 201);
+  await post(guest, '/payments/' + (await guest.get('/api/payments/pending')).body.pending.intentId + '/cancel');
 });
 test('OTP attempts, expiry, ownership, resume, atomic settlement and refund', async () => {
   const created = await post(alice, '/payments/intent', card);
@@ -126,10 +136,33 @@ test('email failure, retry limit, password reset and session revocation', async 
     assert.ok((await db.query('SELECT 1 FROM mail_outbox WHERE attempts=1 AND sent_at IS NULL')).rowCount);
   } finally { mailer.send = original; }
   assert.equal((await post(bob, '/auth/forgot-password', { email: 'bob@example.com' })).status, 200);
-  const token = messages.at(-1).text.match(/reset=([a-f0-9]{64})/)[1];
+  const token = (await waitForMessage('bob@example.com')).text.match(/reset=([a-f0-9]{64})/)[1];
   assert.equal((await post(bob, '/auth/reset', { token, password: 'new-test-password' })).status, 200);
   assert.equal((await bob.get('/api/auth/me')).status, 401);
   assert.equal((await post(bob, '/auth/login', { email: 'bob@example.com', password: 'new-test-password' })).status, 200);
   assert.equal((await post(bob, '/auth/logout')).status, 200);
   assert.equal((await bob.get('/api/auth/me')).status, 401);
+});
+test('stock changes at verification preserve the pending order and return the actual error', async () => {
+  const agent = request.agent(app);
+  await register(agent, 'StockTester');
+  const created = await post(agent, '/payments/intent', card);
+  assert.equal(created.status, 201);
+  const otp = code();
+  await db.query('UPDATE products SET stock_quantity=0 WHERE id=1');
+  try {
+    const failed = await post(agent, '/payments/' + created.body.intentId + '/verify', { otp });
+    assert.equal(failed.status, 409);
+    assert.match(failed.body.error, /stock/);
+    assert.equal((await agent.get('/api/payments/pending')).body.pending.intentId, created.body.intentId);
+    assert.equal((await post(agent, '/payments/' + created.body.intentId + '/cancel')).status, 200);
+  } finally { await db.query('UPDATE products SET stock_quantity=100 WHERE id=1'); }
+});
+test('password changes invalidate outstanding reset links', async () => {
+  const agent = request.agent(app);
+  await register(agent, 'ResetTester');
+  await post(agent, '/auth/forgot-password', { email: 'resettester@example.com' });
+  const token = (await waitForMessage('resettester@example.com')).text.match(/reset=([a-f0-9]{64})/)[1];
+  assert.equal((await post(agent, '/auth/change-password', { currentPassword: 'test-password-123', password: 'changed-password-123' })).status, 200);
+  assert.equal((await post(agent, '/auth/reset', { token, password: 'attacker-password-123' })).status, 400);
 });

@@ -1,5 +1,5 @@
 import { config, validateConfig } from './config.js';
-import { pool } from './db.js';
+import { pool, pruneEphemeralRecords } from './db.js';
 import { createApp } from './app.js';
 import { createMailer, deliverReceipt } from './mail.js';
 import { createRazorpayClient, reconcileRazorpay } from './razorpay.js';
@@ -14,6 +14,7 @@ server.on('error', error => {
   console.error('Unable to listen', error.message);
   clearInterval(timer);
   clearInterval(reconciliationTimer);
+  clearInterval(cleanupTimer);
   void pool.end().finally(() => { process.exitCode = 1; });
 });
 let working = false;
@@ -34,6 +35,10 @@ async function drain() {
 }
 const timer = setInterval(drain, 15000);
 const reconciliationTimer = setInterval(reconcile, 60000);
+const prune = () => pruneEphemeralRecords(pool).catch(error => console.error('Record cleanup failed', error.message));
+const cleanupTimer = setInterval(prune, 60 * 60 * 1000);
+cleanupTimer.unref();
+void prune();
 reconciliationTimer.unref();
 void reconcile();
 timer.unref();
@@ -41,5 +46,6 @@ void drain();
 for (const signal of ['SIGINT','SIGTERM']) process.on(signal, () => {
   clearInterval(timer);
   clearInterval(reconciliationTimer);
+  clearInterval(cleanupTimer);
   server.close(async () => { await pool.end(); process.exit(0); });
 });

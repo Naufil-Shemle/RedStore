@@ -59,7 +59,8 @@ export function paymentRoutes(db, config, mailer) {
   router.use(requireUser(config, db));
   router.get('/pending', async (req, res) => {
     await expireOrders(db, req.userId);
-    const row = (await db.query(`SELECT i.id AS "intentId",o.id AS "orderId",o.total_paise AS "totalPaise",i.sent_at AS "sentAt"
+    const row = (await db.query(`SELECT i.id AS "intentId",o.id AS "orderId",o.total_paise AS "totalPaise",i.sent_at AS "sentAt",
+      greatest(0,ceil(extract(epoch FROM (i.sent_at+interval '60 seconds'-now()))))::int AS "resendAfterSeconds"
       FROM payment_intents i JOIN orders o ON o.id=i.order_id WHERE o.user_id=$1 AND o.status='pending'
       ORDER BY o.created_at DESC LIMIT 1`, [req.userId])).rows[0];
     res.json({ pending: row || null });
@@ -68,9 +69,8 @@ export function paymentRoutes(db, config, mailer) {
     const input = parse(intentSchema, req.body);
     const c = challenge(config);
     const result = await transaction(db, async client => {
-      const user = (await client.query('SELECT email,email_verified_at FROM users WHERE id=$1 FOR UPDATE', [req.userId])).rows[0];
+      const user = (await client.query('SELECT email FROM users WHERE id=$1 FOR UPDATE', [req.userId])).rows[0];
       if (!user) throw new HttpError(401, 'Please sign in');
-      if (!user.email_verified_at) throw new HttpError(403, 'Verify your email in Account before paying');
       await expireOrders(client, req.userId);
       const pending = await client.query("SELECT 1 FROM orders WHERE user_id=$1 AND status='pending' LIMIT 1", [req.userId]);
       if (pending.rowCount) throw new HttpError(409, 'A payment is already pending. Resume or cancel it first.');
@@ -113,7 +113,7 @@ export function paymentRoutes(db, config, mailer) {
       return rows[0].email;
     });
     await sendChallenge(db, mailer, id, c, email);
-    res.json({ ok: true });
+    res.json({ ok: true, resendAfterSeconds: 60 });
   });
   router.post('/:id/cancel', async (req, res) => {
     const id = parse(idSchema, req.params.id);
