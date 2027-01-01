@@ -15,9 +15,9 @@ export function historyRoutes(db, config) {
     const { limit, offset, status } = parse(z.object({
       limit: z.coerce.number().int().min(1).max(100).default(20),
       offset: z.coerce.number().int().min(0).max(2147483647).default(0),
-      status: z.enum(['completed','cancelled','review','transactions']).default('completed')
+      status: z.enum(['completed','cancelled','transactions']).default('completed')
     }), req.query);
-    const condition = status === 'cancelled' ? " AND o.status='cancelled'" : status === 'review' ? " AND o.status='review'" :
+    const condition = status === 'cancelled' ? " AND o.status='cancelled'" :
       status === 'transactions' ? " AND p.id IS NOT NULL AND o.status IN ('paid','refunded','review')" : " AND o.status IN ('paid','refunded')";
     const result = await db.query(select + condition + ' ORDER BY o.created_at DESC,o.id DESC LIMIT $2 OFFSET $3', [req.userId,limit,offset]);
     const count = (await db.query('SELECT count(*)::int AS total FROM orders o LEFT JOIN payments p ON p.order_id=o.id WHERE o.user_id=$1' + condition, [req.userId])).rows[0].total;

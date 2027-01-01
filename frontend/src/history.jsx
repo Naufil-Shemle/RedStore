@@ -19,7 +19,7 @@ function OrderRecord({ order, transactionView = false, onRefund }) {
         <h2>{transactionView ? order.transaction_id : `#${order.order_id}`}</h2>
         <p className="history-date">{dateTime(order.paid_at || order.created_at)}</p>
       </div>
-      <span className="paid-badge"><span aria-hidden="true"/> {order.status === 'refunded' ? 'Refunded' : order.status === 'cancelled' ? 'Cancelled' : order.status === 'review' ? 'Needs review' : 'Paid'}</span>
+      <span className="paid-badge"><span aria-hidden="true"/> {order.status === 'refunded' ? 'Refunded' : order.status === 'cancelled' ? 'Cancelled' : order.status === 'review' ? 'Partially refunded' : 'Paid'}</span>
     </div>
     <div className="history-items">
       {order.items.map(item => <div className="history-item" key={item.productId}>
@@ -35,7 +35,6 @@ function OrderRecord({ order, transactionView = false, onRefund }) {
     </div>
     {!transactionView && order.transaction_id && <Link className="history-link" to={`/transactions?transaction=${encodeURIComponent(order.transaction_id)}`}>View transaction →</Link>}
     {!transactionView && order.status === 'paid' && order.provider === 'demo' && <button className="secondary" disabled={busy} onClick={refund}>Request demo refund</button>}
-    {order.status === 'review' && <p>Contact the store operator to review this test payment.</p>}
     {error && <p role="alert">{error}</p>}
   </article>;
 }
@@ -50,7 +49,7 @@ export function History({ transactions = false }) {
   const [result, setResult] = useState(null);
   const [searchVersion, setSearchVersion] = useState(0);
   const [page, setPage] = useState(0);
-  const status = transactions ? 'transactions' : ['cancelled','review'].includes(params.get('status')) ? params.get('status') : 'completed';
+  const status = transactions ? 'transactions' : params.get('status') === 'cancelled' ? 'cancelled' : 'completed';
   const [count, setCount] = useState(0);
 
   useEffect(() => { setDraft(query); }, [query]);
@@ -102,9 +101,9 @@ export function History({ transactions = false }) {
         <div><p className="history-label">This page</p><strong>{money(total)}</strong></div>
       </div>}
       {!transactions && <label>Order status <select value={status} onChange={event => { setPage(0); setParams(event.target.value === 'completed' ? {} : { status: event.target.value }); }}>
-        <option value="completed">Completed and refunded</option><option value="cancelled">Cancelled</option><option value="review">Needs review</option>
+        <option value="completed">Completed and refunded</option><option value="cancelled">Cancelled</option>
       </select></label>}
-      <h2 className="history-list-title">{transactions ? 'All transactions' : status === 'cancelled' ? 'Cancelled orders' : status === 'review' ? 'Orders needing review' : 'Completed orders'}</h2>
+      <h2 className="history-list-title">{transactions ? 'All transactions' : status === 'cancelled' ? 'Cancelled orders' : 'Completed orders'}</h2>
       {listError ? <p role="alert">{listError}</p> : !orders ? <p>Loading purchases…</p> : orders.length === 0
         ? <div className="history-message">No matching orders yet. <Link className="history-link" to="/products">Browse products →</Link></div>
         : <div className="history-list">{orders.map(order => <OrderRecord key={order.order_id} order={order} transactionView={transactions} onRefund={() => {

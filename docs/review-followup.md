@@ -15,7 +15,7 @@ The two reviews inspected commit `5a4abbb`. Their findings overlap. This list fo
 | 9 | Refunds lock product rows in the same order as payments. |
 | 10 | Account verification no longer gates payments, so other tabs cannot retain a stale verification gate. |
 | 11 | Purchase and transaction pages maintain separate state and filters. |
-| 12 | The review filter has its own heading. |
+| 12 | The review filter was given its own heading, then removed from customer history at the user's request. |
 | 13 | Product cards and details display unavailable stock. The server still checks stock at payment. |
 | 14 | Login and registration still go home as requested. Checkout entry points offer a link back to checkout from Home. |
 | 15 | Password recovery returns the same response before lookup or mail delivery. Registration still reveals whether an email is available because accounts can be created and signed in immediately without ownership verification. |
@@ -40,3 +40,5 @@ Removing account verification means someone can register an address they do not 
 - Cart quantities are limited by stock and the 20-unit per-product limit. Checkout rechecks availability.
 - Password reset displays a 60-second cooldown without disclosing whether an account exists.
 - Migration 011 and the seed data provide distinct starting stock levels above 20 for the demo catalog. Existing order history and custom stock are preserved as described in the README.
+
+The customer-facing Needs review section has been removed. Internal test-payment exceptions remain recorded so incomplete payments cannot be mistaken for successful orders.

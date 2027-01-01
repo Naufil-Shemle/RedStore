@@ -113,8 +113,8 @@ export function Payment() {
       navigate('/success', { replace: true, state: result });
       void refreshCart().catch(() => setNotice('Payment succeeded. Refresh to update your cart.'));
     } else if (result.status === 'review') {
-      setNotice('This test payment needs review. Check your order history.');
-      navigate('/history?status=review', { replace: true });
+      setNotice('This test payment could not be completed normally. Check Transactions for any recorded payment.');
+      navigate('/payment', { replace: true });
     } else if (result.status === 'refunded') {
       setNotice('This test payment was refunded.');
       navigate('/history', { replace: true });

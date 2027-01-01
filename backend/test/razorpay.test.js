@@ -84,7 +84,9 @@ test('signed webhooks record duplicates and non-card captures for review', async
   assert.equal((await webhook('0'.repeat(64))).status, 400);
   assert.equal((await webhook(sign(raw, settings.razorpayWebhookSecret))).status, 200);
   assert.equal((await webhook(sign(raw, settings.razorpayWebhookSecret))).status, 200);
-  assert.equal((await bob.get('/api/orders?status=review')).body.total, 1);
+  assert.equal((await bob.get('/api/orders?status=review')).status, 400);
+  assert.equal((await bob.get('/api/orders')).body.total, 0);
+  assert.equal((await db.query('SELECT status FROM orders WHERE id=$1', [order.orderId])).rows[0].status, 'review');
   assert.equal((await db.query("SELECT outcome FROM razorpay_payment_events WHERE payment_id='pay_Upi'")).rows[0].outcome, 'review');
   assert.equal((await db.query('SELECT count(*)::int AS n FROM payments WHERE order_id=$1', [order.orderId])).rows[0].n, 0);
 });
