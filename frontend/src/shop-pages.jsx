@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { useStore } from './store';
+import { useStore, stockLimit } from './store';
 import { money } from './api';
 import './cart.css';
 
-export function Quantity({ value, onChange, disabled = false }) {
-  return <select aria-label="Quantity" value={value} disabled={disabled} onChange={e => onChange(Number(e.target.value))}>
-    {Array.from({ length: 20 }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}</option>)}
+export function Quantity({ value, onChange, disabled = false, max = 20 }) {
+  return <select aria-label="Quantity" value={value} disabled={disabled || max === 0} onChange={e => onChange(Number(e.target.value))}>
+    {value > max && <option value={value} disabled>{value} (unavailable)</option>}
+    {Array.from({ length: max }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}</option>)}
   </select>;
 }
 export function ProductCard({ product }) {
@@ -61,7 +62,7 @@ export function Products() {
 }
 export function ProductDetail() {
   const { id } = useParams();
-  const { products, catalogError, loadProducts, add, busy } = useStore();
+  const { products, catalogError, loadProducts, add, busy, cart } = useStore();
   const [quantity, setQuantity] = useState(1);
   const [gallery, setGallery] = useState(0);
   const navigate = useNavigate();
@@ -70,12 +71,15 @@ export function ProductDetail() {
   if (!product) return <section className="page small-container"><p>{catalogError || (products.length ? 'Product not found.' : 'Loading products…')}</p>
     {catalogError && <button className="secondary" onClick={loadProducts}>Try again</button>}</section>;
   const images = product.id === 1 ? [product.image, ...[1,2,3,4].map(n => `/images/gallery-${n}.jpg`)] : [product.image];
+  const remaining = Math.max(0, stockLimit(product) - (cart.find(i => i.productId === product.id)?.quantity || 0));
   async function addItem() { if (await add(product.id, quantity)) navigate('/cart'); }
   return <section className="small-container page"><p><Link to="/">Home</Link> / <Link to="/products">Products</Link> / {product.name}</p>
     <div className="row detail-row"><div className="col-2"><img className="detail-image" src={images[gallery] || product.image} alt={product.name}/>
       {images.length > 1 && <div className="thumbs">{images.map((img, i) => <button key={img} onClick={() => setGallery(i)} aria-label={`View product image ${i + 1}`} aria-pressed={gallery === i}><img src={img} alt=""/></button>)}</div>}
     </div><div className="col-2 detail-copy"><h1>{product.name}</h1><h3>{money(product.price_paise)}</h3>
-      <p>{product.stock_quantity === 0 ? "Out of stock" : product.stock_quantity + " available"}</p><div className="actions"><Quantity value={quantity} onChange={setQuantity}/><button className="btn" disabled={busy || quantity > product.stock_quantity} onClick={addItem}>Add to Cart</button></div>
+      <p>{product.stock_quantity === 0 ? "Out of stock" : product.stock_quantity + " available"}</p>
+      {remaining === 0 && product.stock_quantity > 0 && <p>Maximum available quantity is already in your cart.</p>}
+      <div className="actions"><Quantity value={quantity} max={remaining} onChange={setQuantity}/><button className="btn" disabled={busy || quantity > remaining} onClick={addItem}>Add to Cart</button></div>
       <h3>Product Details</h3><p>{product.description}</p></div></div>
     <h2 className="title">Related Products</h2><div className="row product-grid">{products.filter(p => p.id !== product.id).slice(0,4).map(p => <ProductCard key={p.id} product={p}/>)}</div>
   </section>;
@@ -85,6 +89,7 @@ export function Cart() {
   const rows = cart.map(i => ({ ...i, product: products.find(p => p.id === i.productId) }));
   const total = rows.reduce((n,i) => n + (i.product?.price_paise || 0) * i.quantity, 0);
   const count = cart.reduce((n, i) => n + i.quantity, 0);
+  const stockReady = rows.every(i => i.product && i.quantity <= stockLimit(i.product));
   const change = (id, quantity) => setQuantity(id, quantity);
   return <section className="small-container page cart-view">
     <div className="cart-heading"><div><p className="cart-kicker">RedStore shopping</p><h1>Your Cart</h1>
@@ -106,13 +111,15 @@ export function Cart() {
           <Link to={`/products/${i.productId}`} className="cart-item-image"><img src={i.product.image} alt={i.product.name}/></Link>
           <div className="cart-item-info"><Link to={`/products/${i.productId}`}>{i.product.name}</Link><p>{money(i.product.price_paise)} each</p>
             <button className="text-button" disabled={busy} onClick={() => removeItem(i.productId)}>Remove</button></div>
-          <div className="cart-item-quantity"><span>Quantity</span><Quantity value={i.quantity} disabled={busy} onChange={q => change(i.productId,q)}/></div>
+          <div className="cart-item-quantity"><span>Quantity</span><Quantity value={i.quantity} max={stockLimit(i.product)} disabled={busy} onChange={q => change(i.productId,q)}/>
+            {i.quantity > stockLimit(i.product) && <small role="status">Stock changed. Reduce the quantity or remove this item.</small>}</div>
           <strong className="cart-item-total">{money(i.product.price_paise * i.quantity)}</strong>
         </article>)}
       </div>
       <aside className="cart-summary"><h2>Order summary</h2><div className="summary-line"><span>Items</span><span>{count}</span></div>
         <div className="summary-line total"><strong>Total</strong><strong>{money(total)}</strong></div>
-        {rows.every(i => i.product) && !catalogError && <Link className="btn" to="/checkout">Buy Now →</Link>}<Link className="cart-continue" to="/products">Continue shopping</Link>
+        {stockReady && !catalogError && <Link className="btn" to="/checkout">Buy Now →</Link>}
+        {!stockReady && <p role="status">Update unavailable quantities before checkout.</p>}<Link className="cart-continue" to="/products">Continue shopping</Link>
       </aside>
     </div>}
   </section>;

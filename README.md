@@ -10,6 +10,7 @@ See the [code review follow-up](docs/review-followup.md) for the findings, test 
 - Guest cart, account cart and item-level updates across tabs
 - Registration, password reset and password change without account email verification
 - Demo cards, email codes, stock checks, atomic payments and duplicate protection
+- Varied demo inventory, stock-aware cart quantities and refreshed stock after payments and refunds
 - Razorpay Test Mode card checkout, signed verification, capture reconciliation and recovery
 - Resumable pending checkout, receipts, order history, transaction search and demo refunds
 
@@ -85,6 +86,8 @@ LAN mode exposes the development frontend to your local network. Use it only on 
 
 Migrations are tracked in `schema_migrations`. Back up an existing database before upgrading. Migration 006 corrects names, images, categories and prices for the 13 seeded product IDs. It preserves orders and card balances. Seeding also updates these catalog entries and inserts missing demo cards. Existing balances are preserved. Migration 010 removes account email verification and invalidates old verification links. Existing accounts can sign in and pay without verifying their email. Run `npm run db:migrate` after updating.
 
+Migration 011 assigns varied stock to legacy products still at the default of 100 with no order history. Products with order history or a different stock level are preserved. New seeded products start with quantities from 30 to 180. Seeding again preserves existing stock. A product with a manually set quantity of exactly 100 and no order history will receive the demo default, so back up or record that value before migrating if it matters.
+
 ## Try a simulated purchase
 
 1. Add a product to the cart and select Buy Now.
@@ -96,6 +99,8 @@ Migrations are tracked in `schema_migrations`. Back up an existing database befo
 7. Open Account to view history or search for a transaction. Only the owner can retrieve it.
 
 The pending payment link in Account resumes an unfinished checkout across browser sessions. Pending orders expire after 15 minutes. Codes expire after 5 minutes and allow five attempts. Resending and cancellation have cooldowns. A simulated refund restores the card balance and stock once.
+
+The cart allows up to 20 units per product, limited by available stock. Cart items do not reserve inventory. Stock is checked again at payment, and the cart asks you to reduce quantities if availability changes. An expired payment redirects to payment selection when you request another code. Password reset requests show a 60-second wait while keeping the response the same for registered and unregistered addresses.
 
 | Demo card | Valid until | Initial balance |
 | --- | --- | --- |

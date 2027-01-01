@@ -63,6 +63,15 @@ export function Account() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [resetFeedback, setResetFeedback] = useState('');
+  const [retryAt, setRetryAt] = useState(0);
+  const [clock, setClock] = useState(() => Date.now());
+  const resetWait = Math.max(0, Math.ceil((retryAt - clock) / 1000));
+  useEffect(() => {
+    if (!retryAt || clock >= retryAt) return;
+    const timer = setInterval(() => setClock(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [retryAt, clock]);
   useEffect(() => {
     setMode(requestedMode === 'register' ? 'register' : 'login');
     setError('');
@@ -79,10 +88,14 @@ export function Account() {
     } catch (e) { setError(e.message); } finally { setBusy(false); }
   }
   async function forgot(event) {
-    event.preventDefault(); setBusy(true); setError('');
+    event.preventDefault();
+    if (resetWait) return;
+    setBusy(true); setError(''); setResetFeedback('');
     try {
-      await send('/auth/forgot-password', Object.fromEntries(new FormData(event.currentTarget)));
-      setMode('login'); setError('If the email is registered, a reset link has been sent.');
+      const result = await send('/auth/forgot-password', Object.fromEntries(new FormData(event.currentTarget)));
+      const time = Date.now();
+      setClock(time); setRetryAt(time + result.retryAfterSeconds * 1000);
+      setResetFeedback('If this email is registered and eligible, a reset link will arrive shortly. Wait at least 60 seconds before requesting another.');
     } catch (e) { setError(e.message); } finally { setBusy(false); }
   }
   async function submit(event) {
@@ -97,7 +110,7 @@ export function Account() {
     setBusy(true); setError('');
     try { await logout(); } catch (e) { setError(e.message); } finally { setBusy(false); }
   }
-  function switchMode(next) { setMode(next); setError(''); setShowPassword(false); }
+  function switchMode(next) { setMode(next); setError(''); setResetFeedback(''); setShowPassword(false); }
   if (loading) return <section className="account-shell"><div className="account-container" role="status">Loading account…</div></section>;
   if (resetToken) return <section className="small-container page"><form className="panel account-form" onSubmit={tokenAction}>
     <h1>Reset password</h1>
@@ -119,7 +132,9 @@ export function Account() {
       </div>
       {mode === 'forgot' ? <form className="account-form" onSubmit={forgot}>
         <label>Email address<input type="email" name="email" required/></label>
-        {error && <p role="status">{error}</p>}<button className="btn" disabled={busy}>Send reset link</button>
+        {resetFeedback && <p role="status">{resetFeedback}</p>}
+        {error && <p role="alert">{error}</p>}<button className="btn" disabled={busy || resetWait > 0}>{resetWait ? `Send again in ${resetWait}s` : 'Send reset link'}</button>
+        {resetWait > 0 && <p>Repeated requests may require a longer wait.</p>}
         <button type="button" className="secondary" onClick={() => switchMode('login')}>Back to login</button>
       </form> : <form className="account-form" onSubmit={submit} key={mode}>
         {mode === 'register' && <div className="account-field"><label htmlFor="account-name">Name</label><input id="account-name" name="name" autoComplete="name" minLength="2" required/></div>}

@@ -32,3 +32,11 @@ The shorter review repeats findings 4, 5, 10, 11, 12, 13, 14, 1, 2 and 6.
 Run `npm run check` and `npm run test:e2e` with the dedicated test database configured. Tests cover PostgreSQL transactions, simulated gateway outages and refunds, rate limiting, password reset, and desktop and mobile checkout. The gateway and email delivery are mocked in automated tests. Actual Razorpay Test Mode and SMTP delivery require separate manual testing.
 
 Removing account verification means someone can register an address they do not own. Demo payment codes still go to the registered address. Password recovery requires access to that inbox. A future ownership-verification flow would be needed to establish ownership at registration.
+
+## Latest review follow-up
+
+- Expired payment resend requests return to payment selection.
+- Product availability refreshes after payment and refund and when the window regains focus.
+- Cart quantities are limited by stock and the 20-unit per-product limit. Checkout rechecks availability.
+- Password reset displays a 60-second cooldown without disclosing whether an account exists.
+- Migration 011 and the seed data provide distinct starting stock levels above 20 for the demo catalog. Existing order history and custom stock are preserved as described in the README.

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { useStore } from './store';
+import { useStore, stockLimit } from './store';
 import { api, send, money } from './api';
 import { OrderSummary } from './shop-pages';
 import { readStorage, writeStorage } from './storage';
@@ -47,6 +47,7 @@ export function Checkout() {
   const [editing, setEditing] = useState(false);
   const rows = cart.map(item => ({ ...item, product: products.find(p => p.id === item.productId) }));
   const ready = rows.every(item => item.product);
+  const stockReady = ready && rows.every(item => item.quantity <= stockLimit(item.product));
   const total = rows.reduce((sum, item) => sum + (item.product?.price_paise || 0) * item.quantity, 0);
   function changeQuantity(id, quantity) {
     if (quantity < 1 || quantity > 20) return;
@@ -67,10 +68,11 @@ export function Checkout() {
               <div className="checkout-stepper" role="group" aria-label={`Quantity for ${item.product.name}`}>
                 <button type="button" aria-label={`Decrease quantity of ${item.product.name}`} disabled={busy || item.quantity <= 1} onClick={() => changeQuantity(item.productId, item.quantity - 1)}>−</button>
                 <span aria-live="polite">{item.quantity}</span>
-                <button type="button" aria-label={`Increase quantity of ${item.product.name}`} disabled={busy || item.quantity >= 20} onClick={() => changeQuantity(item.productId, item.quantity + 1)}>+</button>
+                <button type="button" aria-label={`Increase quantity of ${item.product.name}`} disabled={busy || item.quantity >= stockLimit(item.product)} onClick={() => changeQuantity(item.productId, item.quantity + 1)}>+</button>
               </div>
               <button type="button" className="text-button" disabled={busy} onClick={() => removeItem(item.productId)}>Remove</button>
             </div> : <p>Quantity {item.quantity}</p>}
+            {item.quantity > stockLimit(item.product) && <p role="status">Stock changed. Edit the cart to continue.</p>}
           </div><strong>{money(item.product.price_paise * item.quantity)}</strong>
         </article>)}</div>
         <div className="summary-line total"><strong>Total</strong><strong>{money(total)}</strong></div>
@@ -80,12 +82,12 @@ export function Checkout() {
       description="Review your cart freely. An account is needed to save your order and continue to payment."/> :
     <form onSubmit={event => {
       event.preventDefault();
-      if (busy || !ready || catalogError) return;
+      if (busy || !stockReady || catalogError) return;
       writeStorage('redstore-address-' + user.id, new FormData(event.currentTarget).get('address'), true);
       navigate('/payment');
     }}>
       <label>Delivery address<textarea name="address" minLength="10" maxLength="500" required defaultValue={readStorage('redstore-address-' + user.id, true) || ''}/></label>
-      <p>Signed in as {user.email}</p><div className="actions"><button className="btn" disabled={busy || !ready || !!catalogError}>Continue to Payment →</button></div>
+      <p>Signed in as {user.email}</p><div className="actions"><button className="btn" disabled={busy || !stockReady || !!catalogError}>Continue to Payment →</button></div>
     </form>}
   </section>;
 }
@@ -99,7 +101,7 @@ export function Payment() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const address = readStorage('redstore-address-' + user.id, true) || '';
-  const ready = cart.length > 0 && cart.every(i => products.some(p => p.id === i.productId)) && !catalogError;
+  const ready = cart.length > 0 && cart.every(i => i.quantity <= stockLimit(products.find(p => p.id === i.productId))) && !catalogError;
   const total = cart.reduce((sum, i) => sum + (products.find(p => p.id === i.productId)?.price_paise || 0) * i.quantity, 0);
   function completeGateway(result) {
     if (result.status === 'pending') return;
@@ -189,7 +191,7 @@ export function Payment() {
   </section>;
 }
 export function Verify() {
-  const { user, refreshCart, setNotice } = useStore();
+  const { user, refreshCart, loadProducts, setNotice } = useStore();
   const navigate = useNavigate();
   const [pending, setPending] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -218,7 +220,7 @@ export function Verify() {
       writeStorage('redstore-address-' + user.id, null, true);
       navigate('/success', { replace: true, state: result });
       try { await refreshCart(); } catch { setNotice('Payment succeeded. Refresh to update your cart.'); }
-    } catch (e) { recover(e); } finally { setBusy(false); }
+    } catch (e) { if (e.status === 409) void loadProducts(); recover(e); } finally { setBusy(false); }
   }
   async function resend() {
     setBusy(true); setError('');
@@ -226,7 +228,12 @@ export function Verify() {
       const response = await send('/payments/' + pending.intentId + '/resend');
       const time = performance.now();
       setNow(time); setDeadline(time + response.resendAfterSeconds * 1000); setNotice('A new code was sent.');
-    } catch (e) { recover(e); } finally { setBusy(false); }
+    } catch (e) {
+      if (e.status === 409 || e.status === 404) {
+        setNotice('This payment has expired or was cancelled. Start a new payment.');
+        navigate('/payment', { replace: true });
+      } else recover(e);
+    } finally { setBusy(false); }
   }
   async function cancel() {
     setBusy(true); setError('');

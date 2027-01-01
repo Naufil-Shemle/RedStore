@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, dateTime, money, send } from './api';
+import { useStore } from './store';
 import './history.css';
 
 function OrderRecord({ order, transactionView = false, onRefund }) {
@@ -40,6 +41,7 @@ function OrderRecord({ order, transactionView = false, onRefund }) {
 }
 
 export function History({ transactions = false }) {
+  const { refreshInventory } = useStore();
   const [params, setParams] = useSearchParams();
   const query = transactions ? (params.get('transaction') || '').trim().toUpperCase() : '';
   const [draft, setDraft] = useState(query);
@@ -105,7 +107,9 @@ export function History({ transactions = false }) {
       <h2 className="history-list-title">{transactions ? 'All transactions' : status === 'cancelled' ? 'Cancelled orders' : status === 'review' ? 'Orders needing review' : 'Completed orders'}</h2>
       {listError ? <p role="alert">{listError}</p> : !orders ? <p>Loading purchases…</p> : orders.length === 0
         ? <div className="history-message">No matching orders yet. <Link className="history-link" to="/products">Browse products →</Link></div>
-        : <div className="history-list">{orders.map(order => <OrderRecord key={order.order_id} order={order} transactionView={transactions} onRefund={() => setSearchVersion(v => v + 1)}/>)}</div>}
+        : <div className="history-list">{orders.map(order => <OrderRecord key={order.order_id} order={order} transactionView={transactions} onRefund={() => {
+          setSearchVersion(v => v + 1); void refreshInventory();
+        }}/>)}</div>}
       {count > 20 && <div className="actions"><button className="secondary" disabled={!page} onClick={() => setPage(p => p - 1)}>Previous</button>
         <span>Page {page + 1}</span><button className="secondary" disabled={(page + 1) * 20 >= count} onClick={() => setPage(p => p + 1)}>Next</button></div>}
     </>}

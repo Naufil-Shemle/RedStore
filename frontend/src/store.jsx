@@ -5,6 +5,8 @@ import { readStorage, writeStorage } from './storage';
 const Store = createContext(null);
 const key = 'redstore-guest-cart';
 const signal = 'redstore-cart-change';
+const inventorySignal = 'redstore-inventory-change';
+export const stockLimit = product => Math.max(0, Math.min(20, product?.stock_quantity ?? 0));
 function guestCart() {
   try {
     const data = JSON.parse(readStorage(key) || '[]');
@@ -22,13 +24,23 @@ export function StoreProvider({ children }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const lock = useRef(false);
+  const productRequest = useRef(0);
   const currentUser = useRef(null);
   function identify(value) { currentUser.current = value; setUser(value); }
   function clearSession() { identify(null); setCart(guestCart()); }
   async function loadProducts() {
+    const request = ++productRequest.current;
     setCatalogError('');
-    try { setProducts((await api('/products')).products); }
-    catch (error) { setCatalogError(error.message || 'Products could not be loaded.'); }
+    try {
+      const data = await api('/products');
+      if (request === productRequest.current) setProducts(data.products);
+    } catch (error) {
+      if (request === productRequest.current) setCatalogError(error.message || 'Products could not be loaded.');
+    }
+  }
+  async function refreshInventory() {
+    writeStorage(inventorySignal, String(Date.now()) + Math.random());
+    await loadProducts();
   }
   async function mergeCart() {
     const local = guestCart();
@@ -36,6 +48,7 @@ export function StoreProvider({ children }) {
     if (local.length) writeStorage(key, null);
     setCart(data.items);
     if (data.skipped?.length) setNotice('Unavailable products were removed from your cart.');
+    else if (data.adjusted?.length) setNotice('Cart quantities were adjusted to available stock.');
   }
   useEffect(() => {
     void loadProducts();
@@ -53,11 +66,13 @@ export function StoreProvider({ children }) {
   }, []);
   useEffect(() => {
     async function sync() {
+      void loadProducts();
       if (!currentUser.current) setCart(guestCart());
       else try { setCart((await api('/cart')).items); } catch { /* The next focus can retry. */ }
     }
     function storage(event) {
       if (event.key === key || event.key === signal) void sync();
+      if (event.key === inventorySignal) void loadProducts();
     }
     window.addEventListener('storage', storage);
     window.addEventListener('focus', sync);
@@ -95,7 +110,10 @@ export function StoreProvider({ children }) {
   }
   async function add(productId, quantity) {
     const existing = cart.find(i => i.productId === productId);
-    if ((existing?.quantity || 0) + quantity > 20) { setNotice('Maximum 20 units per product.'); return false; }
+    const product = products.find(p => p.id === productId);
+    if ((existing?.quantity || 0) + quantity > stockLimit(product)) {
+      setNotice('Requested quantity exceeds available stock or the 20-unit cart limit.'); return false;
+    }
     const ok = await mutate(() => send('/cart/items', { productId, quantity }), items => {
       const found = items.find(i => i.productId === productId);
       return found ? items.map(i => i === found ? { ...i, quantity: Math.min(20, i.quantity + quantity) } : i) : [...items, { productId, quantity }];
@@ -103,11 +121,19 @@ export function StoreProvider({ children }) {
     if (ok) setNotice('Added to cart.');
     return ok;
   }
-  const setQuantity = (id, quantity) => mutate(() => send('/cart/items/' + id, { quantity }, 'PATCH'), items => items.map(i => i.productId === id ? { ...i, quantity } : i));
+  const setQuantity = (id, quantity) => {
+    const existing = cart.find(i => i.productId === id);
+    const limit = stockLimit(products.find(p => p.id === id));
+    if (!existing || !Number.isInteger(quantity) || quantity < 1 || quantity > 20 || (quantity > existing.quantity && quantity > limit)) {
+      setNotice('Requested quantity exceeds available stock.'); return Promise.resolve(false);
+    }
+    return mutate(() => send('/cart/items/' + id, { quantity }, 'PATCH'), items => items.map(i => i.productId === id ? { ...i, quantity } : i));
+  };
   const removeItem = id => mutate(() => api('/cart/items/' + id, { method: 'DELETE' }), items => items.filter(i => i.productId !== id));
   async function refreshCart() {
+    await refreshInventory();
     if (currentUser.current) { setCart((await api('/cart')).items); writeStorage(signal, String(Date.now()) + Math.random()); }
   }
-  return <Store.Provider value={{ user, loading, products, catalogError, loadProducts, cart, busy, notice, setNotice, authenticate, logout, setQuantity, removeItem, add, refreshCart, setUser: identify, clearSession }}>{children}</Store.Provider>;
+  return <Store.Provider value={{ user, loading, products, catalogError, loadProducts, refreshInventory, cart, busy, notice, setNotice, authenticate, logout, setQuantity, removeItem, add, refreshCart, setUser: identify, clearSession }}>{children}</Store.Provider>;
 }
 export const useStore = () => useContext(Store);
