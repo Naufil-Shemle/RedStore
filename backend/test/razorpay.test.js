@@ -72,7 +72,7 @@ test('test keys only, server totals and saved cart recovery', async () => {
   assert.deepEqual(results.map(r => r.body.status), ['paid','paid']);
   assert.equal(results[0].body.transactionId, results[1].body.transactionId);
   assert.equal((await alice.get('/api/cart')).body.items.length, 0);
-  assert.equal((await db.query('SELECT stock_quantity FROM products WHERE id=1')).rows[0].stock_quantity, 99);
+  assert.equal((await db.query('SELECT stock_quantity FROM products WHERE id=1')).rows[0].stock_quantity, 149);
   assert.equal((await alice.get('/api/transactions/' + results[0].body.transactionId)).body.order.provider, 'razorpay');
 });
 test('signed webhooks record duplicates and non-card captures for review', async () => {

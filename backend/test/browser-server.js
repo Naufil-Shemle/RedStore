@@ -36,6 +36,12 @@ const app = createApp(db, { ...config, environment: 'test', origin: 'http://127.
   { async send(message) { messages.push(message); } }, { razorpayClient: gateway });
 // This endpoint exists only in the isolated test harness.
 app.get('/__test/mail', (req, res) => res.json({ message: messages.filter(m => m.to === req.query.to).at(-1) || null }));
+app.use('/__test/payment-age', express.json());
+app.post('/__test/payment-age', async (req, res) => {
+  await db.query("UPDATE payment_intents SET sent_at=now()-interval '2 minutes' WHERE id=$1", [req.body.id]);
+  if (req.body.expire) await db.query("UPDATE orders SET created_at=now()-interval '16 minutes' WHERE id=(SELECT order_id FROM payment_intents WHERE id=$1)", [req.body.id]);
+  res.json({ ok: true });
+});
 app.use('/__test/razorpay', express.json());
 app.post('/__test/razorpay/capture', (req, res) => {
   const order = gatewayOrders.get(req.body.orderId);

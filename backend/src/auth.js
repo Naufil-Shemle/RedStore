@@ -80,12 +80,14 @@ export function authRoutes(db, config, mailer) {
   });
   router.post('/forgot-password', async (req, res) => {
     const input = parse(z.object({ email }), req.body);
-    res.json({ ok: true });
+    res.json({ ok: true, retryAfterSeconds: 60 });
     // Keep account lookup and SMTP latency out of the public response.
     void (async () => {
       const user = (await db.query('SELECT id,email FROM users WHERE email=$1', [input.email])).rows[0];
       if (user) await issueToken(db, config, mailer, user, 'reset');
-    })().catch(error => console.error('Reset email not sent', error.message));
+    })().catch(error => {
+      if (error.status !== 429) console.error('Reset email not sent', error.message);
+    });
   });
   router.post('/reset', async (req, res) => {
     const input = parse(z.object({ token: z.string().regex(/^[a-f0-9]{64}$/), password }), req.body);

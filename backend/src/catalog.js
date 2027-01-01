@@ -79,8 +79,10 @@ const entries = [
     "Accessories"
   ]
 ];
+const startingStock = [150, 135, 75, 120, 45, 180, 60, 95, 55, 110, 35, 80, 30];
 export const catalog = entries.map(([name, imageId, rupees, category], index) => ({
   id: index + 1, name, category, pricePaise: rupees * 100,
+  stockQuantity: startingStock[index],
   image: imageId === 13 ? '/images/exclusive.png' : '/images/product-' + imageId + '.jpg',
   description: name + ' for everyday training and active lifestyles.', featured: index < 4
 }));

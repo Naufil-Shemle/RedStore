@@ -32,12 +32,14 @@ export function shopRoutes(db, config) {
     const items = parse(itemsSchema, req.body?.items);
     const result = await transaction(db, async client => {
       await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [req.userId]);
-      const found = (await client.query('SELECT id FROM products WHERE id=ANY($1::int[])', [items.map(i => i.productId)])).rows;
-      const known = new Set(found.map(p => p.id));
-      for (const item of items.filter(i => known.has(i.productId))) {
-        await client.query('INSERT INTO cart_items(user_id,product_id,quantity) VALUES($1,$2,$3) ON CONFLICT(user_id,product_id) DO UPDATE SET quantity=GREATEST(cart_items.quantity,EXCLUDED.quantity)', [req.userId,item.productId,item.quantity]);
+      const found = (await client.query('SELECT id,stock_quantity FROM products WHERE id=ANY($1::int[])', [items.map(i => i.productId)])).rows;
+      const stock = new Map(found.map(p => [p.id,p.stock_quantity]));
+      const available = items.filter(i => (stock.get(i.productId) || 0) > 0);
+      for (const item of available) {
+        await client.query('INSERT INTO cart_items(user_id,product_id,quantity) VALUES($1,$2,$3) ON CONFLICT(user_id,product_id) DO UPDATE SET quantity=GREATEST(cart_items.quantity,EXCLUDED.quantity)', [req.userId,item.productId,Math.min(item.quantity,stock.get(item.productId))]);
       }
-      return { items: await getCart(client, req.userId), skipped: items.filter(i => !known.has(i.productId)).map(i => i.productId) };
+      return { items: await getCart(client, req.userId), skipped: items.filter(i => !available.includes(i)).map(i => i.productId),
+        adjusted: available.filter(i => i.quantity > stock.get(i.productId)).map(i => i.productId) };
     });
     res.json(result);
   });
@@ -45,8 +47,11 @@ export function shopRoutes(db, config) {
     const item = parse(z.object({ productId, quantity: z.number().int().min(1).max(20) }), req.body);
     const items = await transaction(db, async client => {
       await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [req.userId]);
-      await productRows(client, [item]);
-      await client.query('INSERT INTO cart_items(user_id,product_id,quantity) VALUES($1,$2,$3) ON CONFLICT(user_id,product_id) DO UPDATE SET quantity=LEAST(20,cart_items.quantity+EXCLUDED.quantity)', [req.userId,item.productId,item.quantity]);
+      const [product] = await productRows(client, [item]);
+      const existing = (await client.query('SELECT quantity FROM cart_items WHERE user_id=$1 AND product_id=$2', [req.userId,item.productId])).rows[0]?.quantity || 0;
+      if (existing + item.quantity > Math.min(20, product.stock_quantity))
+        throw new HttpError(409, 'Requested quantity exceeds available stock or the 20-unit cart limit.');
+      await client.query('INSERT INTO cart_items(user_id,product_id,quantity) VALUES($1,$2,$3) ON CONFLICT(user_id,product_id) DO UPDATE SET quantity=EXCLUDED.quantity', [req.userId,item.productId,existing + item.quantity]);
       return getCart(client, req.userId);
     });
     res.json({ items });
@@ -57,7 +62,14 @@ export function shopRoutes(db, config) {
     const items = await transaction(db, async client => {
       await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [req.userId]);
       if (method === 'delete') await client.query('DELETE FROM cart_items WHERE user_id=$1 AND product_id=$2', [req.userId,id]);
-      else await client.query('UPDATE cart_items SET quantity=$3 WHERE user_id=$1 AND product_id=$2', [req.userId,id,quantity]);
+      else {
+        const existing = (await client.query('SELECT quantity FROM cart_items WHERE user_id=$1 AND product_id=$2', [req.userId,id])).rows[0];
+        if (!existing) throw new HttpError(404, 'Cart item not found');
+        const [product] = await productRows(client, [{ productId: id }]);
+        if (quantity > existing.quantity && quantity > product.stock_quantity)
+          throw new HttpError(409, 'Requested quantity exceeds available stock.');
+        await client.query('UPDATE cart_items SET quantity=$3 WHERE user_id=$1 AND product_id=$2', [req.userId,id,quantity]);
+      }
       return getCart(client, req.userId);
     });
     res.json({ items });

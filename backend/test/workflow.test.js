@@ -104,7 +104,7 @@ test('OTP attempts, expiry, ownership, resume, atomic settlement and refund', as
   assert.equal((await post(bob, '/orders/' + created.body.orderId + '/refund')).status, 404);
   assert.equal((await post(alice, '/orders/' + created.body.orderId + '/refund')).status, 200);
   assert.equal((await post(alice, '/orders/' + created.body.orderId + '/refund')).status, 409);
-  assert.equal((await db.query('SELECT stock_quantity FROM products WHERE id=1')).rows[0].stock_quantity, 100);
+  assert.equal((await db.query('SELECT stock_quantity FROM products WHERE id=1')).rows[0].stock_quantity, 150);
   assert.equal((await post(alice, '/payments/' + id + '/cancel')).status, 409);
 });
 test('cancellation cannot bypass cooldown and consecutive purchases stay consistent', async () => {
@@ -156,7 +156,7 @@ test('stock changes at verification preserve the pending order and return the ac
     assert.match(failed.body.error, /stock/);
     assert.equal((await agent.get('/api/payments/pending')).body.pending.intentId, created.body.intentId);
     assert.equal((await post(agent, '/payments/' + created.body.intentId + '/cancel')).status, 200);
-  } finally { await db.query('UPDATE products SET stock_quantity=100 WHERE id=1'); }
+  } finally { await db.query('UPDATE products SET stock_quantity=150 WHERE id=1'); }
 });
 test('password changes invalidate outstanding reset links', async () => {
   const agent = request.agent(app);
@@ -165,4 +165,35 @@ test('password changes invalidate outstanding reset links', async () => {
   const token = (await waitForMessage('resettester@example.com')).text.match(/reset=([a-f0-9]{64})/)[1];
   assert.equal((await post(agent, '/auth/change-password', { currentPassword: 'test-password-123', password: 'changed-password-123' })).status, 200);
   assert.equal((await post(agent, '/auth/reset', { token, password: 'attacker-password-123' })).status, 400);
+});
+test('stock levels vary and cart changes respect available quantities', async () => {
+  const products = (await request(app).get('/api/products')).body.products;
+  assert.ok(products.every(p => p.stock_quantity > 20));
+  assert.equal(new Set(products.map(p => p.stock_quantity)).size, products.length);
+  const agent = request.agent(app);
+  await register(agent, 'CartStock');
+  await db.query('UPDATE products SET stock_quantity=3 WHERE id=13');
+  try {
+    const merged = await post(agent, '/cart/merge', { items: [{ productId: 13, quantity: 8 }] });
+    assert.equal(merged.body.items[0].quantity, 3);
+    assert.deepEqual(merged.body.adjusted, [13]);
+    assert.equal((await post(agent, '/cart/items', { productId: 13, quantity: 1 })).status, 409);
+    assert.equal((await agent.patch('/api/cart/items/13').set('Origin', origin).send({ quantity: 4 })).status, 409);
+    assert.equal((await agent.patch('/api/cart/items/13').set('Origin', origin).send({ quantity: 2 })).status, 200);
+    await db.query('UPDATE products SET stock_quantity=1 WHERE id=13');
+    assert.equal((await agent.patch('/api/cart/items/13').set('Origin', origin).send({ quantity: 1 })).status, 200);
+  } finally { await db.query('UPDATE products SET stock_quantity=30 WHERE id=13'); }
+});
+test('password reset cooldown gives the same response without sending another email', async () => {
+  const agent = request.agent(app);
+  await register(agent, 'Cooldown');
+  const first = await post(agent, '/auth/forgot-password', { email: 'cooldown@example.com' });
+  await waitForMessage('cooldown@example.com');
+  const second = await post(agent, '/auth/forgot-password', { email: 'cooldown@example.com' });
+  const unknown = await post(agent, '/auth/forgot-password', { email: 'unknown@example.com' });
+  assert.deepEqual(first.body, { ok: true, retryAfterSeconds: 60 });
+  assert.deepEqual(second.body, first.body);
+  assert.deepEqual(unknown.body, first.body);
+  await new Promise(resolve => setTimeout(resolve, 150));
+  assert.equal(messages.filter(m => m.to === 'cooldown@example.com').length, 1);
 });

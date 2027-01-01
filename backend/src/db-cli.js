@@ -20,9 +20,9 @@ export async function migrate(db) {
 export async function seed(db) {
   await transaction(db, async client => {
     for (const p of catalog) {
-      await client.query(`INSERT INTO products(id,name,description,image,price_paise,featured,category) VALUES($1,$2,$3,$4,$5,$6,$7)
+      await client.query(`INSERT INTO products(id,name,description,image,price_paise,featured,category,stock_quantity) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
         ON CONFLICT(id) DO UPDATE SET name=EXCLUDED.name, description=EXCLUDED.description, image=EXCLUDED.image,
-        price_paise=EXCLUDED.price_paise, featured=EXCLUDED.featured,category=EXCLUDED.category`, [p.id,p.name,p.description,p.image,p.pricePaise,p.featured,p.category]);
+        price_paise=EXCLUDED.price_paise, featured=EXCLUDED.featured,category=EXCLUDED.category`, [p.id,p.name,p.description,p.image,p.pricePaise,p.featured,p.category,p.stockQuantity]);
     }
     for (const card of [
       ['DEMO-1001','2099-12-31',true,10000000], ['DEMO-1002','2099-12-31',true,2500000],
