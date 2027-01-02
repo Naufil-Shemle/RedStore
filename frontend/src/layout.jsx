@@ -65,7 +65,7 @@ export function Protected() {
   if (user) return <Outlet/>;
   const history = ['/history','/transactions'].includes(location.pathname);
   return <div className="small-container page access-gate">
-    <AccessPrompt resumeCheckout={!history} title={history ? 'Sign in to view your purchases' : 'Sign in to continue payment'}
+    <AccessPrompt resumeCheckout={!history} returnTo={history ? location.pathname + location.search : undefined} title={history ? 'Sign in to view your purchases' : 'Sign in to continue payment'}
       description={history ? 'Purchase history and transaction details are private to your account.' : 'An account is required to complete checkout and keep your order secure.'}/>
   </div>;
 }

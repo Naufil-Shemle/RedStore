@@ -31,7 +31,7 @@ function AccountDashboard({ user, busy, error, signOut }) {
     <div className="account-profile-card">
       <div className="account-avatar" aria-hidden="true">{initials}</div>
       <div className="account-profile-info"><span className="account-kicker">Signed in as</span><h2>{user.name}</h2><p>{user.email}</p></div>
-      <button className="secondary account-signout" type="button" disabled={busy} onClick={signOut}>{busy ? 'Signing out…' : 'Sign out'}</button>
+      <button className="secondary account-signout" type="button" disabled={busy} onClick={signOut}>{busy ? 'Signing out…' : 'Sign out of all devices'}</button>
     </div>
     {error && <p role="alert">{error}</p>}
     <div className="panel account-security"><h2>Account security</h2>
@@ -103,7 +103,10 @@ export function Account() {
     const values = Object.fromEntries(new FormData(event.currentTarget));
     try {
       await authenticate(mode, values);
-      navigate('/', { replace: true, state: { resumeCheckout: Boolean(location.state?.resumeCheckout) } });
+      const destination = location.state?.returnTo;
+      const safeDestination = typeof destination === 'string' &&
+        /^\/(history|transactions)(\?transaction=TX-[0-9A-F-]{36}|\?status=cancelled)?$/.test(destination);
+      navigate(safeDestination ? destination : '/', { replace: true, state: { resumeCheckout: Boolean(location.state?.resumeCheckout) } });
     } catch (e) { setError(e.message); } finally { setBusy(false); }
   }
   async function signOut() {

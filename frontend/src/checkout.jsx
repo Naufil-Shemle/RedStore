@@ -45,6 +45,7 @@ export function Checkout() {
   const { cart, user, loading, products, setQuantity, removeItem, busy, catalogError } = useStore();
   const navigate = useNavigate();
   const [editing, setEditing] = useState(false);
+  const [addressError, setAddressError] = useState('');
   const rows = cart.map(item => ({ ...item, product: products.find(p => p.id === item.productId) }));
   const ready = rows.every(item => item.product);
   const stockReady = ready && rows.every(item => item.quantity <= stockLimit(item.product));
@@ -83,10 +84,22 @@ export function Checkout() {
     <form onSubmit={event => {
       event.preventDefault();
       if (busy || !stockReady || catalogError) return;
-      writeStorage('redstore-address-' + user.id, new FormData(event.currentTarget).get('address'), true);
+      const rawAddress = String(new FormData(event.currentTarget).get('address') || '');
+      if (Array.from(rawAddress).some(c => (c.charCodeAt(0) < 32 && !/[\t\r\n]/.test(c)) || c.charCodeAt(0) === 127)) {
+        setAddressError('Enter a complete delivery address with at least 10 characters.');
+        return;
+      }
+      const address = rawAddress.replace(/[\t\r\n]+/g, ' ').replace(/ {2,}/g, ' ').trim();
+      if (address.length < 10) {
+        setAddressError('Enter a complete delivery address with at least 10 characters.');
+        return;
+      }
+      setAddressError('');
+      writeStorage('redstore-address-' + user.id, address, true);
       navigate('/payment');
     }}>
-      <label>Delivery address<textarea name="address" minLength="10" maxLength="500" required defaultValue={readStorage('redstore-address-' + user.id, true) || ''}/></label>
+      <label>Delivery address<textarea name="address" minLength="10" maxLength="500" required aria-invalid={Boolean(addressError)} aria-describedby={addressError ? 'address-error' : undefined} defaultValue={readStorage('redstore-address-' + user.id, true) || ''} onChange={() => setAddressError('')}/></label>
+      {addressError && <p id="address-error" role="alert">{addressError}</p>}
       <p>Signed in as {user.email}</p><div className="actions"><button className="btn" disabled={busy || !stockReady || !!catalogError}>Continue to Payment →</button></div>
     </form>}
   </section>;
@@ -113,8 +126,8 @@ export function Payment() {
       navigate('/success', { replace: true, state: result });
       void refreshCart().catch(() => setNotice('Payment succeeded. Refresh to update your cart.'));
     } else if (result.status === 'review') {
-      setNotice('This test payment could not be completed normally. Check Transactions for any recorded payment.');
-      navigate('/payment', { replace: true });
+      setNotice('This test payment needs review. Check Transactions before paying again.');
+      navigate('/transactions', { replace: true });
     } else if (result.status === 'refunded') {
       setNotice('This test payment was refunded.');
       navigate('/history', { replace: true });

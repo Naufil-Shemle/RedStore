@@ -197,3 +197,18 @@ test('password reset cooldown gives the same response without sending another em
   await new Promise(resolve => setTimeout(resolve, 150));
   assert.equal(messages.filter(m => m.to === 'cooldown@example.com').length, 1);
 });
+test('receipt sending does not hold a database row lock', async () => {
+  await db.query("UPDATE mail_outbox SET next_attempt_at=now() WHERE sent_at IS NULL AND failed_at IS NULL");
+  let checked = false;
+  const checkingMailer = { async send() {
+    const client = await db.connect();
+    try {
+      await client.query('BEGIN');
+      const row = (await client.query('SELECT id FROM mail_outbox WHERE lease_token IS NOT NULL LIMIT 1 FOR UPDATE NOWAIT')).rows[0];
+      assert.ok(row);
+      checked = true;
+    } finally { await client.query('ROLLBACK'); client.release(); }
+  } };
+  assert.equal(await deliverReceipt(db, checkingMailer), true);
+  assert.equal(checked, true);
+});

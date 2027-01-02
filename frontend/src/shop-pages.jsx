@@ -89,11 +89,12 @@ export function Cart() {
   const rows = cart.map(i => ({ ...i, product: products.find(p => p.id === i.productId) }));
   const total = rows.reduce((n,i) => n + (i.product?.price_paise || 0) * i.quantity, 0);
   const count = cart.reduce((n, i) => n + i.quantity, 0);
+  const availableCount = rows.reduce((n, i) => n + Math.min(i.quantity, stockLimit(i.product)), 0);
   const stockReady = rows.every(i => i.product && i.quantity <= stockLimit(i.product));
   const change = (id, quantity) => setQuantity(id, quantity);
   return <section className="small-container page cart-view">
     <div className="cart-heading"><div><p className="cart-kicker">RedStore shopping</p><h1>Your Cart</h1>
-      <p>{count ? `${count} ${count === 1 ? 'item' : 'items'} ready for checkout` : 'Your shopping bag'}</p></div>
+      <p>{count ? `${availableCount} ${availableCount === 1 ? 'item' : 'items'} ready for checkout` : 'Your shopping bag'}</p></div>
       {count > 0 && <Link className="secondary cart-browse-link" to="/products">Browse products →</Link>}
     </div>
     {catalogError && <p role="alert">{catalogError} <button className="secondary" onClick={loadProducts}>Try again</button></p>}

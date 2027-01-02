@@ -19,12 +19,23 @@ const gateway = {
     async create(input) { const id = 'order_Test' + ++counter; orders.set(id, input); return { id }; },
     async fetchPayments(id) { return { items: [...payments.values()].filter(p => p.order_id === id) }; }
   },
-  payments: { async fetch(id) { if (!payments.has(id)) throw new Error('Not found'); return payments.get(id); } }
+  payments: {
+    async fetch(id) { if (!payments.has(id)) throw new Error('Not found'); return payments.get(id); },
+    async fetchMultipleRefund(id) {
+      const payment = payments.get(id);
+      return { items: payment?.amount_refunded ? [{ id: 'rfnd_' + id, payment_id: id, amount: payment.amount_refunded, status: 'processed' }] : [] };
+    }
+  }
 };
 const post = (agent, path, data = {}) => agent.post('/api' + path).set('Origin', origin).send(data);
 const cart = [{ productId: 1, quantity: 1 }];
 const input = { items: cart, expectedTotalPaise: 69900, deliveryAddress: '12 Test Street, Pune' };
 const sign = (body, secret) => createHmac('sha256', secret).update(body).digest('hex');
+async function resolveReview(agent, order, id) {
+  const payment = payments.get(id);
+  payment.status = 'refunded'; payment.amount_refunded = payment.amount;
+  assert.equal((await post(agent, '/razorpay/orders/' + order.orderId + '/check')).status, 200);
+}
 async function register(agent, email) {
   const response = await post(agent, '/auth/register', { name: 'Test User', email, password: 'test-password-123' });
   assert.equal(response.status, 201);
@@ -89,6 +100,14 @@ test('signed webhooks record duplicates and non-card captures for review', async
   assert.equal((await db.query('SELECT status FROM orders WHERE id=$1', [order.orderId])).rows[0].status, 'review');
   assert.equal((await db.query("SELECT outcome FROM razorpay_payment_events WHERE payment_id='pay_Upi'")).rows[0].outcome, 'review');
   assert.equal((await db.query('SELECT count(*)::int AS n FROM payments WHERE order_id=$1', [order.orderId])).rows[0].n, 0);
+  const review = (await bob.get('/api/orders?status=transactions')).body.orders.find(o => o.order_id === order.orderId);
+  assert.equal(review.status, 'payment_review');
+  assert.equal((await bob.get('/api/transactions/' + review.transaction_id)).status, 200);
+  assert.equal((await alice.get('/api/transactions/' + review.transaction_id)).status, 404);
+  assert.equal((await post(bob, '/razorpay/orders', input)).status, 409);
+  assert.equal((await post(bob, '/payments/intent', { ...input, cardId: 'DEMO-1001', validUntil: '2099-12-31' })).status, 409);
+  await resolveReview(bob, order, 'pay_Upi');
+  assert.equal((await bob.get('/api/transactions/' + review.transaction_id)).body.order.status, 'refunded');
 });
 test('late capture after cancellation and duplicate captures never fulfill twice', async () => {
   const order = (await post(bob, '/razorpay/orders', input)).body;
@@ -104,6 +123,8 @@ test('late capture after cancellation and duplicate captures never fulfill twice
   assert.equal(checked.body.status, 'paid');
   assert.equal((await db.query("SELECT outcome FROM razorpay_payment_events WHERE payment_id='pay_Duplicate'")).rows[0].outcome, 'review');
   assert.equal((await db.query('SELECT count(*)::int AS n FROM payments WHERE order_id=$1', [first])).rows[0].n, 1);
+  await resolveReview(bob, order, 'pay_Late');
+  await resolveReview(alice, saved, 'pay_Duplicate');
 });
 test('slow gateway does not hold user or product locks; outage permits local cancellation', async () => {
   const create = gateway.orders.create;
@@ -149,4 +170,23 @@ test('processed test refunds synchronize once and preserve transaction lookup', 
   }
   assert.equal((await db.query('SELECT stock_quantity FROM products WHERE id=1')).rows[0].stock_quantity, before + 1);
   assert.equal((await alice.get('/api/transactions/' + txId)).body.order.status, 'refunded');
+});
+test('partial refunds remain in purchase history and transactions', async () => {
+  const order = (await post(bob, '/razorpay/orders', input)).body;
+  const payment = capture(order, 'pay_Partial');
+  const confirmed = await post(bob, '/razorpay/orders/' + order.orderId + '/verify', response(order, payment.id));
+  assert.equal(confirmed.body.status, 'paid');
+  payment.amount_refunded = 10000;
+  gateway.payments.fetchMultipleRefund = async id => ({ items: id === payment.id
+    ? [{ id: 'rfnd_Partial', payment_id: id, amount: 10000, status: 'processed' }] : [] });
+  const checked = await post(bob, '/razorpay/orders/' + order.orderId + '/check');
+  assert.equal(checked.body.status, 'review');
+  for (const status of ['completed', 'transactions']) {
+    const record = (await bob.get('/api/orders?status=' + status)).body.orders.find(o => o.order_id === order.orderId);
+    assert.equal(record.status, 'review');
+    assert.equal(record.refunded_paise, 10000);
+    assert.equal(record.delivery_address, input.deliveryAddress);
+  }
+  const record = (await bob.get('/api/transactions/' + confirmed.body.transactionId)).body.order;
+  assert.equal(record.refunded_paise, 10000);
 });

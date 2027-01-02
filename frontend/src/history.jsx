@@ -15,11 +15,11 @@ function OrderRecord({ order, transactionView = false, onRefund }) {
   }
   return <article className="history-card">
     <div className="history-card-header">
-      <div><p className="history-label">{transactionView ? 'Transaction' : 'Order'}</p>
-        <h2>{transactionView ? order.transaction_id : `#${order.order_id}`}</h2>
+      <div><p className="history-label">{transactionView ? 'Transaction' : order.is_review ? 'Payment review' : 'Order'}</p>
+        <h2>{transactionView || order.is_review ? order.transaction_id : `#${order.order_id}`}</h2>
         <p className="history-date">{dateTime(order.paid_at || order.created_at)}</p>
       </div>
-      <span className="paid-badge"><span aria-hidden="true"/> {order.status === 'refunded' ? 'Refunded' : order.status === 'cancelled' ? 'Cancelled' : order.status === 'review' ? 'Partially refunded' : 'Paid'}</span>
+      <span className="paid-badge"><span aria-hidden="true"/> {order.status === 'refunded' ? 'Refunded' : order.status === 'cancelled' ? 'Cancelled' : order.status === 'payment_review' ? 'Payment under review' : order.status === 'review' ? (order.refunded_paise > 0 ? 'Partially refunded' : 'Payment under review') : 'Paid'}</span>
     </div>
     <div className="history-items">
       {order.items.map(item => <div className="history-item" key={item.productId}>
@@ -28,10 +28,13 @@ function OrderRecord({ order, transactionView = false, onRefund }) {
         <strong className="history-item-price">{money(item.unitPaise * item.quantity)}</strong>
       </div>)}
     </div>
+    {order.delivery_address && <p className="history-date">Delivery address: {order.delivery_address}</p>}
+    {order.status === 'payment_review' && <p role="status">This test payment needs review. Keep the transaction ID and contact support before paying again for this order.</p>}
+    {order.refunded_paise > 0 && <p>Refunded: {order.currency && order.currency !== 'INR' ? `${order.currency} ${(order.refunded_paise / 100).toFixed(2)}` : money(order.refunded_paise)}</p>}
     <div className="history-card-footer">
-      <div className="history-id"><p className="history-label">{transactionView || !order.transaction_id ? 'Order ID' : 'Transaction ID'}</p>
-        <p className="identifier">{transactionView || !order.transaction_id ? order.order_id : order.transaction_id}</p></div>
-      <div className="history-total"><p className="history-label">{['cancelled','review'].includes(order.status) ? 'Order total' : 'Total paid'}</p><strong>{money(order.total_paise)}</strong></div>
+      <div className="history-id"><p className="history-label">{transactionView || order.is_review || order.transaction_id ? 'Transaction ID' : 'Order ID'}</p>
+        <p className="identifier">{transactionView || order.is_review ? order.transaction_id : order.order_id}</p></div>
+      <div className="history-total"><p className="history-label">{order.is_review ? 'Payment amount' : ['cancelled','review'].includes(order.status) ? 'Order total' : 'Total paid'}</p><strong>{order.is_review && order.currency !== 'INR' ? `${order.currency} ${(order.payment_paise / 100).toFixed(2)}` : money(order.is_review ? order.payment_paise : order.total_paise)}</strong></div>
     </div>
     {!transactionView && order.transaction_id && <Link className="history-link" to={`/transactions?transaction=${encodeURIComponent(order.transaction_id)}`}>View transaction →</Link>}
     {!transactionView && order.status === 'paid' && order.provider === 'demo' && <button className="secondary" disabled={busy} onClick={refund}>Request demo refund</button>}

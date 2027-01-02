@@ -4,8 +4,9 @@ import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { transaction } from './db.js';
 import { requireUser } from './auth.js';
-import { HttpError, parse } from './http.js';
+import { HttpError, parse, deliveryAddressSchema } from './http.js';
 import { itemsSchema, productRows } from './shop.js';
+import { checkUnresolvedPayment } from './payment-review.js';
 
 export function razorpayEnabled(config) {
   return /^rzp_test_[A-Za-z0-9]+$/.test(config.razorpayKeyId || '') &&
@@ -63,8 +64,8 @@ async function recordCapture(db, client, config, order, paymentId) {
         WHERE i.order_id=$1 ORDER BY p.id FOR UPDATE OF p`, [order.id])).rows;
       if (stock.some(p => p.stock_quantity < p.quantity)) reason = 'Stock unavailable after capture';
     }
-    await tx.query(`INSERT INTO razorpay_payment_events(payment_id,order_id,amount_paise,currency,method,outcome,reason)
-      VALUES($1,$2,$3,$4,$5,$6,$7)`, [paymentId,order.id,payment.amount,payment.currency,payment.method || 'unknown',reason ? 'review' : 'confirmed',reason]);
+    await tx.query(`INSERT INTO razorpay_payment_events(payment_id,order_id,amount_paise,currency,method,outcome,reason,transaction_id)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, [paymentId,order.id,payment.amount,payment.currency,payment.method || 'unknown',reason ? 'review' : 'confirmed',reason,reason ? 'TX-' + randomUUID().toUpperCase() : null]);
     if (reason) {
       if (locked.status === 'pending' || locked.status === 'cancelled') await tx.query("UPDATE orders SET status='review' WHERE id=$1", [order.id]);
       console.error('Razorpay capture requires review', order.id, paymentId, reason);
@@ -99,9 +100,15 @@ async function syncRefunds(db, client, order, paymentId) {
     await tx.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [order.user_id]);
     const locked = (await tx.query('SELECT * FROM orders WHERE id=$1 FOR UPDATE', [order.id])).rows[0];
     const event = (await tx.query("SELECT outcome FROM razorpay_payment_events WHERE payment_id=$1 AND order_id=$2", [paymentId,order.id])).rows[0];
-    if (!event || event.outcome !== 'confirmed') return;
+    if (!event) return;
     for (const refund of refunds) await tx.query('INSERT INTO razorpay_refunds(refund_id,payment_id,amount_paise) VALUES($1,$2,$3) ON CONFLICT DO NOTHING', [refund.id,paymentId,refund.amount]);
     const total = Number((await tx.query('SELECT coalesce(sum(amount_paise),0)::text AS total FROM razorpay_refunds WHERE payment_id=$1', [paymentId])).rows[0].total);
+    if (event.outcome === 'review') {
+      if (total > 0 && locked.status === 'review' &&
+          total >= Number((await tx.query('SELECT amount_paise FROM razorpay_payment_events WHERE payment_id=$1', [paymentId])).rows[0].amount_paise))
+        await tx.query("UPDATE orders SET status='refunded' WHERE id=$1", [order.id]);
+      return;
+    }
     if (total >= locked.total_paise && locked.status !== 'refunded') {
       if (locked.stock_deducted) {
         await tx.query('SELECT p.id FROM products p JOIN order_items i ON i.product_id=p.id WHERE i.order_id=$1 ORDER BY p.id FOR UPDATE OF p', [order.id]);
@@ -161,9 +168,10 @@ export function razorpayRoutes(db, config, client = createRazorpayClient(config)
   router.use((_req, _res, next) => client ? next() : next(new HttpError(503, 'Razorpay Test Mode is not configured')));
   router.post('/orders', async (req, res) => {
     const input = parse(z.object({ items: itemsSchema.refine(i => i.length > 0, 'Cart is empty'),
-      expectedTotalPaise: z.number().int().positive(), deliveryAddress: z.string().trim().min(10).max(500) }), req.body);
+      expectedTotalPaise: z.number().int().positive(), deliveryAddress: deliveryAddressSchema }), req.body);
     const result = await transaction(db, async tx => {
       await tx.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [req.userId]);
+      await checkUnresolvedPayment(tx, req.userId, input.items);
       await tx.query("UPDATE orders SET status='cancelled' WHERE user_id=$1 AND status='pending' AND created_at<=now()-interval '15 minutes' AND id IN (SELECT order_id FROM payment_intents)", [req.userId]);
       if ((await tx.query("SELECT 1 FROM orders WHERE user_id=$1 AND status='pending' LIMIT 1", [req.userId])).rowCount)
         throw new HttpError(409, 'A checkout is already pending. Resume or cancel it first.');

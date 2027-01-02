@@ -3,15 +3,16 @@ import { z } from 'zod';
 import { createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { transaction } from './db.js';
 import { requireUser } from './auth.js';
-import { HttpError, parse } from './http.js';
+import { HttpError, parse, deliveryAddressSchema } from './http.js';
 import { itemsSchema, productRows } from './shop.js';
 import { paymentCodeEmail } from './email-templates.js';
+import { checkUnresolvedPayment } from './payment-review.js';
 
 const intentSchema = z.object({
   items: itemsSchema.refine(items => items.length > 0, 'Cart is empty'),
   cardId: z.string().trim().regex(/^DEMO-\d{4}$/), validUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   expectedTotalPaise: z.number().int().positive(),
-  deliveryAddress: z.string().trim().min(10, 'Enter a complete delivery address').max(500)
+  deliveryAddress: deliveryAddressSchema
 });
 const idSchema = z.string().uuid();
 function challenge(config) {
@@ -71,6 +72,7 @@ export function paymentRoutes(db, config, mailer) {
     const result = await transaction(db, async client => {
       const user = (await client.query('SELECT email FROM users WHERE id=$1 FOR UPDATE', [req.userId])).rows[0];
       if (!user) throw new HttpError(401, 'Please sign in');
+      await checkUnresolvedPayment(client, req.userId, input.items);
       await expireOrders(client, req.userId);
       const pending = await client.query("SELECT 1 FROM orders WHERE user_id=$1 AND status='pending' LIMIT 1", [req.userId]);
       if (pending.rowCount) throw new HttpError(409, 'A payment is already pending. Resume or cancel it first.');
